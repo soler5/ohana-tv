@@ -5,52 +5,32 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ohana TV</title>
 <style>
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden;
-    font-family: Arial, Helvetica, sans-serif; color: #fff; cursor: none; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; cursor: none; }
   .layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%;
     background-color: #000; background-repeat: no-repeat; background-position: center center;
     background-size: contain; opacity: 0; -webkit-transition: opacity 1s; transition: opacity 1s; }
   .layer.on { opacity: 1; }
-  #label { position: absolute; left: 0; right: 0; bottom: 0; padding: 2vh 3vw; font-size: 4vh;
-    background: rgba(0,0,0,.65); display: none; }
-  #label b { color: #ffcf33; }
-  #msg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: table; text-align: center; }
-  #msg div { display: table-cell; vertical-align: middle; font-size: 5vh; padding: 0 5vw; }
-  #msg small { display: block; font-size: 2.5vh; color: #888; margin-top: 2vh; }
-  #status { position: absolute; top: 1vh; right: 1vw; width: 1.2vh; height: 1.2vh; border-radius: 50%;
-    background: #c33; display: none; }
+  #setup { display: none; position: absolute; top: 45%; width: 100%; text-align: center;
+    color: #888; font: 3vh Arial, Helvetica, sans-serif; }
 </style>
 </head>
 <body>
 <div id="a" class="layer"></div>
 <div id="b" class="layer"></div>
-<div id="msg"><div>Ohana TV<small>Conectando…</small></div></div>
-<div id="label"></div>
-<div id="status" title="Sin conexión"></div>
+<div id="setup">Falta configurar API_URL en config.js</div>
 
 <script src="config.js"></script>
 <script>
+// Pantalla de las TVs: solo muestra la imagen que corresponde a cada momento
+// (la elige el servidor: clase específica en curso → imagen del día → general). Sin textos.
+// Escrito en JavaScript antiguo (ES5) para los navegadores de LG y TD Systems.
 (function () {
   var POLL_MS = 30000;          // consulta el horario cada 30 s
   var RELOAD_MS = 6 * 3600000;  // recarga la página cada 6 h (memoria de la TV)
   var layers = [document.getElementById('a'), document.getElementById('b')];
   var front = 0;
   var shownUrl = null;
-  var label = document.getElementById('label');
-  var msg = document.getElementById('msg');
-  var statusDot = document.getElementById('status');
   var reqCounter = 0;
-
-  function setMsg(title, sub) {
-    msg.innerHTML = '<div>' + esc(title) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>';
-    msg.style.display = 'table';
-  }
-
-  function esc(s) {
-    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
-      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
-    });
-  }
 
   // JSONP: funciona en navegadores de TV antiguos sin depender de CORS.
   function jsonp(url, cb) {
@@ -92,42 +72,9 @@
   }
 
   function render(data) {
-    if (!data || !data.ok) {
-      statusDot.style.display = 'block';
-      if (!shownUrl) setMsg('Ohana TV', data && data.error ? data.error : 'Sin conexión, reintentando…');
-      return;
-    }
-    statusDot.style.display = 'none';
-    var c = data.current, n = data.next, def = data.porDefecto;
-    label.style.display = 'none';
-    if (c && c.imagen) {
-      // Clase específica con su propia imagen.
-      msg.style.display = 'none';
-      showImage(c.imagen);
-    } else if (def) {
-      // No hay clase específica (o no tiene imagen): imagen por defecto.
-      msg.style.display = 'none';
-      showImage(def);
-    } else if (c) {
-      showImage(null);
-      setMsg(c.nombre, c.inicio + ' – ' + c.fin);
-    } else if (n) {
-      // Sin imagen por defecto: se anuncia la próxima clase.
-      var when = n.dentroDeDias === 0 ? 'a las ' + n.inicio
-        : (n.dentroDeDias === 1 ? 'mañana a las ' + n.inicio : n.dia + ' a las ' + n.inicio);
-      if (n.imagen) {
-        msg.style.display = 'none';
-        showImage(n.imagen);
-        label.innerHTML = 'Próxima clase: <b>' + esc(n.nombre) + '</b> ' + esc(when);
-        label.style.display = 'block';
-      } else {
-        showImage(null);
-        setMsg('Próxima clase: ' + n.nombre, when);
-      }
-    } else {
-      showImage(null);
-      setMsg('Ohana', 'No hay clases programadas');
-    }
+    // Sin conexión: se mantiene la última imagen.
+    if (!data || !data.ok) return;
+    showImage(data.imagen || null);
   }
 
   function poll() {
@@ -152,7 +99,7 @@
   setTimeout(function () { location.reload(); }, RELOAD_MS);
 
   if (!window.OHANA_CONFIG || !OHANA_CONFIG.API_URL) {
-    setMsg('Ohana TV', 'Falta configurar API_URL en config.js');
+    document.getElementById('setup').style.display = 'block';
   } else {
     poll();
   }

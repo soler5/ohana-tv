@@ -1,11 +1,16 @@
 /**
  * Ohana TV — backend en Google Apps Script.
  *
- * - Horario en una hoja de cálculo (pestaña "Clases").
- * - Imágenes en una carpeta de Drive (compartidas "cualquiera con el enlace").
- * - Lista de administradores en la pestaña "Admins" (el propietario siempre lo es).
- * - Imagen por defecto: se muestra cuando no hay ninguna clase específica en curso.
- * - La hora la decide el servidor (zona Europe/Madrid), no el reloj de la TV.
+ * Datos (en una hoja de cálculo):
+ * - Pestaña "Dias": imagen del día (la clase que se repite ese día) por fecha.
+ * - Pestaña "Especificas": clases específicas de un día, con una o varias horas
+ *   de inicio. Cada clase dura 1 hora.
+ * - Pestaña "Admins": cuentas autorizadas (el propietario siempre lo es).
+ * - Imagen general de reserva: propiedad DEFAULT_IMAGE_ID.
+ * Las imágenes se guardan en una carpeta de Drive compartida "cualquiera con el enlace".
+ *
+ * Qué ve la TV: clase específica en curso → imagen del día → imagen general.
+ * La hora la decide el servidor (Europe/Madrid), no el reloj de la TV.
  *
  * Instalación: pega este archivo en script.google.com, ejecuta `setup` una vez
  * y luego `setClientId` con tu ID de cliente OAuth. Ver README.md.
@@ -13,8 +18,12 @@
 
 var TZ = 'Europe/Madrid';
 var CLASS_MINUTES = 60; // todas las clases duran 1 hora
-var CLASS_HEADERS = ['id', 'nombre', 'dias', 'inicio', 'fin', 'imagenId', 'actualizado'];
-var DAY_NAMES = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+var SHEETS = {
+  Especificas: ['id', 'nombre', 'fecha', 'horas', 'imagenId', 'actualizado'],
+  Dias: ['fecha', 'imagenId', 'actualizado'],
+  Admins: ['email']
+};
+var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /* ------------------------------------------------------------------ */
 /* Instalación                                                         */
@@ -24,14 +33,9 @@ function setup() {
   var props = PropertiesService.getScriptProperties();
   if (!props.getProperty('SPREADSHEET_ID')) {
     var ss = SpreadsheetApp.create('Ohana TV - Horario');
-    var clases = ss.getSheets()[0];
-    clases.setName('Clases');
-    clases.getRange(1, 1, 1, CLASS_HEADERS.length).setValues([CLASS_HEADERS]);
-    clases.getRange('C:E').setNumberFormat('@'); // texto, para que "09:00" no se convierta en hora
-    var admins = ss.insertSheet('Admins');
-    admins.getRange(1, 1).setValue('email');
     props.setProperty('SPREADSHEET_ID', ss.getId());
   }
+  Object.keys(SHEETS).forEach(function (name) { sheet_(name); });
   if (!props.getProperty('FOLDER_ID')) {
     props.setProperty('FOLDER_ID', DriveApp.createFolder('Ohana TV - Imagenes').getId());
   }
@@ -53,7 +57,7 @@ function setClientId() {
 /* Endpoints                                                           */
 /* ------------------------------------------------------------------ */
 
-/** GET: estado para las TVs. Soporta JSONP (?callback=fn) para navegadores antiguos. */
+/** GET: imagen que deben mostrar las TVs. Soporta JSONP (?callback=fn). */
 function doGet(e) {
   var p = (e && e.parameter) || {};
   var data;
@@ -102,66 +106,35 @@ function fromMinutes_(m) {
   return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm;
 }
 
-function endOf_(inicio) {
-  return fromMinutes_(toMinutes_(inicio) + CLASS_MINUTES);
-}
-
 function imageUrl_(id) {
   return id ? 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w1920' : '';
 }
 
-function publicClass_(c) {
-  return { id: c.id, nombre: c.nombre, inicio: c.inicio, fin: endOf_(c.inicio), imagen: imageUrl_(c.imagenId) };
-}
-
 /**
- * Devuelve la clase en curso o, si no hay, la siguiente (buscando hasta 7 días adelante).
- * Función pura sobre la lista de clases para poder probarla.
+ * Elige la imagen para una fecha y minuto del día. Función pura para poder probarla.
+ * Prioridad: clase específica en curso (si se solapan, la que empezó más tarde)
+ * → imagen del día → imagen general.
  */
-function computeState_(classes, weekday, minutes) {
-  var current = null;
-  classes.forEach(function (c) {
-    if (c.dias.indexOf(weekday) === -1) return;
-    var s = toMinutes_(c.inicio), f = s + CLASS_MINUTES;
-    if (minutes >= s && minutes < f) {
-      // Si se solapan, gana la que empezó más tarde.
-      if (!current || s > toMinutes_(current.inicio)) current = c;
-    }
-  });
-
-  var next = null, nextOffset = 0;
-  for (var offset = 0; offset <= 7 && !next; offset++) {
-    var day = ((weekday - 1 + offset) % 7) + 1;
-    var best = null;
-    classes.forEach(function (c) {
-      if (c.dias.indexOf(day) === -1) return;
-      var s = toMinutes_(c.inicio);
-      if (offset === 0 && s <= minutes) return;
-      if (!best || s < toMinutes_(best.inicio)) best = c;
+function pickImage_(especificas, dias, defaultId, date, minutes) {
+  var best = null, bestStart = -1;
+  especificas.forEach(function (c) {
+    if (c.fecha !== date || !c.imagenId) return;
+    c.horas.forEach(function (h) {
+      var s = toMinutes_(h);
+      if (minutes >= s && minutes < s + CLASS_MINUTES && s > bestStart) { best = c; bestStart = s; }
     });
-    if (best) { next = best; nextOffset = offset; }
-  }
-
-  return {
-    current: current ? publicClass_(current) : null,
-    next: next ? (function () {
-      var n = publicClass_(next);
-      n.dentroDeDias = nextOffset;
-      n.dia = DAY_NAMES[((weekday - 1 + nextOffset) % 7) + 1];
-      return n;
-    })() : null
-  };
+  });
+  if (best) return { tipo: 'especifica', nombre: best.nombre, imagenId: best.imagenId };
+  if (dias[date]) return { tipo: 'dia', imagenId: dias[date] };
+  if (defaultId) return { tipo: 'general', imagenId: defaultId };
+  return { tipo: 'ninguna', imagenId: '' };
 }
 
 function getScreenState_(now) {
-  var weekday = parseInt(Utilities.formatDate(now, TZ, 'u'), 10); // 1 = lunes … 7 = domingo
+  var date = Utilities.formatDate(now, TZ, 'yyyy-MM-dd');
   var hhmm = Utilities.formatDate(now, TZ, 'HH:mm');
-  var state = computeState_(readClasses_(), weekday, toMinutes_(hhmm));
-  state.porDefecto = imageUrl_(defaultImageId_()) || null;
-  state.ok = true;
-  state.hora = hhmm;
-  state.dia = DAY_NAMES[weekday];
-  return state;
+  var pick = pickImage_(readEspecificas_(), readDias_(), defaultImageId_(), date, toMinutes_(hhmm));
+  return { ok: true, imagen: imageUrl_(pick.imagenId) || null, tipo: pick.tipo, fecha: date, hora: hhmm };
 }
 
 /* ------------------------------------------------------------------ */
@@ -171,30 +144,47 @@ function getScreenState_(now) {
 function sheet_(name) {
   var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
   if (!id) throw new Error('Falta ejecutar setup()');
-  return SpreadsheetApp.openById(id).getSheetByName(name);
+  var ss = SpreadsheetApp.openById(id);
+  var sh = ss.getSheetByName(name);
+  if (!sh) {
+    sh = ss.insertSheet(name);
+    var headers = SHEETS[name];
+    sh.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sh.getRange(1, 1, sh.getMaxRows(), headers.length).setNumberFormat('@'); // todo como texto
+  }
+  return sh;
 }
 
-function readClasses_() {
-  var values = sheet_('Clases').getDataRange().getDisplayValues();
-  var out = [];
-  for (var i = 1; i < values.length; i++) {
-    var r = values[i];
-    if (!r[0]) continue;
-    out.push({
-      id: r[0], nombre: r[1],
-      dias: String(r[2]).split(',').map(function (d) { return parseInt(d, 10); })
-        .filter(function (d) { return d >= 1 && d <= 7; }),
-      inicio: r[3], fin: r[4], imagenId: r[5], actualizado: r[6]
-    });
-  }
-  out.sort(function (a, b) { return toMinutes_(a.inicio) - toMinutes_(b.inicio); });
+function rows_(name) {
+  return sheet_(name).getDataRange().getDisplayValues().slice(1);
+}
+
+function readEspecificas_() {
+  return rows_('Especificas').filter(function (r) { return r[0]; }).map(function (r) {
+    return {
+      id: r[0], nombre: r[1], fecha: r[2],
+      horas: String(r[3]).split(',').map(function (h) { return h.trim(); })
+        .filter(function (h) { return toMinutes_(h) >= 0; }).sort(),
+      imagenId: r[4]
+    };
+  });
+}
+
+/** { 'aaaa-mm-dd': imagenId } */
+function readDias_() {
+  var out = {};
+  rows_('Dias').forEach(function (r) { if (DATE_RE.test(r[0]) && r[1]) out[r[0]] = r[1]; });
   return out;
 }
 
-function findRow_(sh, id) {
-  var ids = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues();
-  for (var i = 1; i < ids.length; i++) if (ids[i][0] === id) return i + 1;
+function findRow_(name, key) {
+  var values = sheet_(name).getDataRange().getDisplayValues();
+  for (var i = 1; i < values.length; i++) if (values[i][0] === key) return i + 1;
   return -1;
+}
+
+function now_() {
+  return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm');
 }
 
 function saveImage_(dataUrl, nombre) {
@@ -207,25 +197,21 @@ function saveImage_(dataUrl, nombre) {
   return file.getId();
 }
 
-function trashImage_(id) {
-  if (!id) return;
+/** Una misma imagen puede usarse en varios días (al copiar): solo se borra si nadie la usa. */
+function imageInUse_(id) {
+  if (!id) return false;
+  if (defaultImageId_() === id) return true;
+  return rows_('Especificas').some(function (r) { return r[4] === id; }) ||
+    rows_('Dias').some(function (r) { return r[1] === id; });
+}
+
+function releaseImage_(id) {
+  if (!id || imageInUse_(id)) return;
   try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* ya no existe */ }
 }
 
 function defaultImageId_() {
   return PropertiesService.getScriptProperties().getProperty('DEFAULT_IMAGE_ID') || '';
-}
-
-function setDefaultImage_(dataUrl) {
-  var props = PropertiesService.getScriptProperties();
-  var old = defaultImageId_();
-  if (dataUrl) {
-    props.setProperty('DEFAULT_IMAGE_ID', saveImage_(dataUrl, 'por-defecto'));
-  } else {
-    props.deleteProperty('DEFAULT_IMAGE_ID');
-  }
-  trashImage_(old);
-  return { porDefecto: imageUrl_(defaultImageId_()) || null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -257,12 +243,11 @@ function owner_() {
 }
 
 function getAdmins_() {
-  var values = sheet_('Admins').getDataRange().getDisplayValues();
   var list = [owner_()];
-  for (var i = 1; i < values.length; i++) {
-    var e = String(values[i][0]).trim().toLowerCase();
+  rows_('Admins').forEach(function (r) {
+    var e = String(r[0]).trim().toLowerCase();
     if (e && list.indexOf(e) === -1) list.push(e);
-  }
+  });
   return list;
 }
 
@@ -279,20 +264,19 @@ function handleAdmin_(email, body) {
       case 'whoami':
         return { email: email, isOwner: isOwner };
       case 'list':
-        return {
-          classes: readClasses_().map(function (c) {
-            var p = publicClass_(c);
-            p.dias = c.dias;
-            return p;
-          }),
-          porDefecto: imageUrl_(defaultImageId_()) || null
-        };
+        return listAll_();
+      case 'saveEspecifica':
+        return saveEspecifica_(body.clase || {});
+      case 'deleteEspecifica':
+        return deleteEspecifica_(body.id);
+      case 'setDia':
+        return setDia_(body.fecha, body.imagen || null);
+      case 'copyDia':
+        return copyDia_(body.desde, body.hasta || []);
+      case 'clearDia':
+        return clearDia_(body.fecha);
       case 'setDefault':
         return setDefaultImage_(body.imagen || null);
-      case 'save':
-        return saveClass_(body.clase || {});
-      case 'delete':
-        return deleteClass_(body.id);
       case 'listAdmins':
         return { owner: owner_(), admins: getAdmins_().slice(1), isOwner: isOwner };
       case 'addAdmin':
@@ -309,37 +293,140 @@ function handleAdmin_(email, body) {
   }
 }
 
-function saveClass_(c) {
-  var nombre = String(c.nombre || '').trim();
-  var dias = (c.dias || []).map(Number).filter(function (d) { return d >= 1 && d <= 7; });
-  var s = toMinutes_(c.inicio);
-  if (!nombre) throw new Error('Falta el nombre');
-  if (!dias.length) throw new Error('Elige al menos un día');
-  if (s < 0 || s + CLASS_MINUTES > 24 * 60) throw new Error('Hora no válida (la última clase puede empezar a las 23:00)');
+function listAll_() {
+  var dias = readDias_();
+  var diasUrl = {};
+  Object.keys(dias).forEach(function (f) { diasUrl[f] = imageUrl_(dias[f]); });
+  return {
+    especificas: readEspecificas_().map(function (c) {
+      return { id: c.id, nombre: c.nombre, fecha: c.fecha, horas: c.horas, imagen: imageUrl_(c.imagenId) };
+    }),
+    dias: diasUrl,
+    porDefecto: imageUrl_(defaultImageId_()) || null
+  };
+}
 
-  var sh = sheet_('Clases');
-  var row = c.id ? findRow_(sh, c.id) : -1;
+function checkDate_(f) {
+  if (!DATE_RE.test(f || '')) throw new Error('Fecha no válida');
+  return f;
+}
+
+function saveEspecifica_(c) {
+  var nombre = String(c.nombre || '').trim();
+  var fecha = checkDate_(c.fecha);
+  var horas = [];
+  (c.horas || []).forEach(function (h) {
+    var m = toMinutes_(h);
+    if (m < 0 || m + CLASS_MINUTES > 24 * 60) throw new Error('Hora no válida: ' + h + ' (la última puede ser 23:00)');
+    var norm = fromMinutes_(m);
+    if (horas.indexOf(norm) === -1) horas.push(norm);
+  });
+  horas.sort();
+  if (!nombre) throw new Error('Falta el nombre');
+  if (!horas.length) throw new Error('Añade al menos una hora');
+
+  var sh = sheet_('Especificas');
+  var row = c.id ? findRow_('Especificas', c.id) : -1;
   var id = row > 0 ? c.id : Utilities.getUuid();
-  var oldImage = row > 0 ? sh.getRange(row, 6).getDisplayValue() : '';
+  var oldImage = row > 0 ? sh.getRange(row, 5).getDisplayValue() : '';
   var imagenId = oldImage;
-  if (c.imagen) {
-    imagenId = saveImage_(c.imagen, nombre);
-    trashImage_(oldImage);
-  }
-  var values = [[id, nombre, dias.join(','), fromMinutes_(s), endOf_(fromMinutes_(s)), imagenId,
-    Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm')]];
+  if (c.imagen) imagenId = saveImage_(c.imagen, nombre);
+  if (!imagenId) throw new Error('Falta la imagen');
   if (row < 0) row = sh.getLastRow() + 1;
-  sh.getRange(row, 1, 1, values[0].length).setNumberFormat('@').setValues(values);
+  sh.getRange(row, 1, 1, 6).setNumberFormat('@')
+    .setValues([[id, nombre, fecha, horas.join(','), imagenId, now_()]]);
+  if (oldImage !== imagenId) releaseImage_(oldImage);
+  cleanupPast_();
   return { id: id };
 }
 
-function deleteClass_(id) {
-  var sh = sheet_('Clases');
-  var row = findRow_(sh, id);
+function deleteEspecifica_(id) {
+  var row = findRow_('Especificas', id);
   if (row < 0) throw new Error('No existe');
-  trashImage_(sh.getRange(row, 6).getDisplayValue());
+  var sh = sheet_('Especificas');
+  var img = sh.getRange(row, 5).getDisplayValue();
   sh.deleteRow(row);
+  releaseImage_(img);
   return {};
+}
+
+function setDiaImageId_(fecha, imagenId) {
+  var sh = sheet_('Dias');
+  var row = findRow_('Dias', fecha);
+  var old = row > 0 ? sh.getRange(row, 2).getDisplayValue() : '';
+  if (imagenId) {
+    if (row < 0) row = sh.getLastRow() + 1;
+    sh.getRange(row, 1, 1, 3).setNumberFormat('@').setValues([[fecha, imagenId, now_()]]);
+  } else if (row > 0) {
+    sh.deleteRow(row);
+  }
+  if (old !== imagenId) releaseImage_(old);
+}
+
+function setDia_(fecha, dataUrl) {
+  checkDate_(fecha);
+  setDiaImageId_(fecha, dataUrl ? saveImage_(dataUrl, 'dia-' + fecha) : '');
+  cleanupPast_();
+  return {};
+}
+
+/** Borra la imagen del día y todas sus clases específicas. */
+function clearDia_(fecha) {
+  checkDate_(fecha);
+  var sh = sheet_('Especificas');
+  var values = sh.getDataRange().getDisplayValues();
+  var imgs = [];
+  for (var i = values.length - 1; i >= 1; i--) {
+    if (values[i][2] === fecha) { imgs.push(values[i][4]); sh.deleteRow(i + 1); }
+  }
+  setDiaImageId_(fecha, '');
+  imgs.forEach(releaseImage_);
+  return {};
+}
+
+/** Copia la imagen del día y las clases específicas de `desde` a cada fecha de `hasta` (las reemplaza). */
+function copyDia_(desde, hasta) {
+  checkDate_(desde);
+  if (!hasta.length) throw new Error('Elige a qué días copiar');
+  if (hasta.length > 60) throw new Error('Como mucho 60 días a la vez');
+  var dias = readDias_();
+  var source = readEspecificas_().filter(function (c) { return c.fecha === desde; });
+  var sh = sheet_('Especificas');
+  hasta.forEach(function (f) {
+    checkDate_(f);
+    if (f === desde) return;
+    clearDia_(f);
+    setDiaImageId_(f, dias[desde] || '');
+    source.forEach(function (c) {
+      sh.appendRow([Utilities.getUuid(), c.nombre, f, c.horas.join(','), c.imagenId, now_()]);
+    });
+  });
+  sh.getRange(1, 1, sh.getLastRow(), 6).setNumberFormat('@');
+  return { copiados: hasta.length };
+}
+
+function setDefaultImage_(dataUrl) {
+  var props = PropertiesService.getScriptProperties();
+  var old = defaultImageId_();
+  if (dataUrl) props.setProperty('DEFAULT_IMAGE_ID', saveImage_(dataUrl, 'general'));
+  else props.deleteProperty('DEFAULT_IMAGE_ID');
+  releaseImage_(old);
+  return { porDefecto: imageUrl_(defaultImageId_()) || null };
+}
+
+/** Borra los días y clases de hace más de 7 días (y sus imágenes si ya nadie las usa). */
+function cleanupPast_() {
+  var limit = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), TZ, 'yyyy-MM-dd');
+  var imgs = [];
+  [['Especificas', 2, 4], ['Dias', 0, 1]].forEach(function (t) {
+    var sh = sheet_(t[0]);
+    var values = sh.getDataRange().getDisplayValues();
+    for (var i = values.length - 1; i >= 1; i--) {
+      var f = values[i][t[1]];
+      if (DATE_RE.test(f) && f < limit) { imgs.push(values[i][t[2]]); sh.deleteRow(i + 1); }
+    }
+  });
+  imgs.forEach(releaseImage_);
 }
 
 function addAdmin_(email) {

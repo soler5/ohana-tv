@@ -61,19 +61,24 @@ docs/config.js               URL del backend y Client ID (rellenar)
    - **TD Systems** (Android TV/Google TV o VIDAA según modelo): Ajustes → Sistema/Energía → *Temporizador de apagado* y *Salvapantallas / Protector de pantalla* en "Nunca".
 
 ## Uso diario
-En el móvil abre `https://admin.ohanabearbox.es`, entra con Google y:
-- **Imagen por defecto**: la que se ve siempre que no haya una clase específica a esa hora (por ejemplo, la de la clase que más se repite). Basta con subirla una vez.
-- **Nueva clase específica**: nombre, días, hora de inicio (todas duran 1 hora) y, opcionalmente, una foto. Si no le pones foto, se muestra la imagen por defecto.
-- **Editar / ✕** en la lista para cambiar o borrar.
+En el móvil abre `https://admin.ohanabearbox.es`, entra con Google y toca un día del calendario:
+- **Imagen del día**: la de la clase que se repite ese día. Se ve todo el día salvo cuando hay una clase específica.
+- **Clases específicas**: nombre, imagen y una o varias horas de inicio (por ejemplo 10:00 y 18:00). Cada hora dura 1 hora y durante ese rato se ve su imagen.
+- **Copiar este día**: copia la imagen del día y sus clases específicas al mismo día de las próximas semanas o a otra fecha (reemplaza lo que hubiera). Las fotos no se vuelven a subir.
+- **Vaciar este día**: borra su imagen del día y sus clases específicas.
+- **Imagen general de reserva**: solo se usa en los días sin imagen del día.
 - **Cuentas con acceso**: solo el propietario (la cuenta que ejecutó `setup`) puede añadir o quitar cuentas.
 
-Qué muestran las TVs en cada momento:
-1. Si hay una clase específica en curso con foto, su foto.
-2. Si no, la imagen por defecto.
-3. Si no hay imagen por defecto, la foto de la próxima clase con el texto "Próxima clase: … a las …".
+En el calendario, el cuadradito indica que el día tiene imagen del día y el número naranja, cuántas clases específicas tiene.
 
-Las TVs consultan el horario cada 30 segundos, así que los cambios tardan como mucho medio minuto en verse.
-Si dos clases se solapan, se muestra la que empezó más tarde.
+Qué muestran las TVs (solo la imagen, sin textos):
+1. La clase específica en curso. Si se solapan dos, la que empezó más tarde.
+2. Si no hay ninguna, la imagen del día.
+3. Si el día no tiene imagen, la imagen general.
+4. Si tampoco hay imagen general, pantalla en negro.
+
+Las TVs consultan cada 30 segundos, así que los cambios tardan como mucho medio minuto en verse.
+Los días que pasaron hace más de una semana se borran solos, junto con las fotos que ya no usa ningún otro día.
 
 ## Problemas frecuentes
 - **`tv.ohanabearbox.es` no carga**: revisa el CNAME en IONOS (puede tardar hasta unas horas en propagarse) y que en GitHub Pages el dominio aparezca sin errores.
