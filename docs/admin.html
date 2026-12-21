@@ -5,12 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Ohana TV · Admin</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
 <style>
   :root { --bg: #f4f4f6; --card: #fff; --ink: #1d1d22; --muted: #6b6b76; --accent: #e8590c; --accent-soft: #fff0e6; --line: #e2e2e8; --bad: #c92a2a; }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); }
   header { background: var(--ink); color: #fff; padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  header h1 { font-size: 18px; margin: 0; }
+  header h1 { font-size: 18px; margin: 0; display: flex; align-items: center; gap: 10px; flex: none; }
+  header h1 img { width: 40px; height: 40px; }
+  #login { text-align: center; }
+  #login .logo { width: 120px; height: 120px; display: block; margin: 4px auto 8px; }
+  #gbtn { display: flex; justify-content: center; }
   header small { color: #bbb; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   main { max-width: 640px; margin: 0 auto; padding: 12px; }
   .card { background: var(--card); border-radius: 12px; padding: 14px; margin-bottom: 12px; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
@@ -56,13 +62,14 @@
 </head>
 <body>
 <header>
-  <h1>Ohana TV</h1>
+  <h1><img src="logo.png" alt="">Ohana TV</h1>
   <small id="who"></small>
   <button id="logout" class="hidden small">Salir</button>
 </header>
 
 <main>
   <section id="login" class="card">
+    <img src="logo.png" alt="Ohana Bear Box" class="logo">
     <h2>Acceso</h2>
     <p class="muted">Entra con una cuenta de Google autorizada.</p>
     <div id="gbtn"></div>
