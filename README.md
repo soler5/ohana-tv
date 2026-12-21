@@ -3,8 +3,8 @@
 Muestra en las TVs del gimnasio la imagen de la clase que está en curso o, si no hay ninguna, la de la próxima clase.
 Las imágenes y el horario se gestionan desde el móvil.
 
-- **TVs** (LG y TD Systems): abren `https://soler5.github.io/ohana-tv/` en el navegador. Ambas muestran lo mismo porque leen el mismo horario.
-- **Admin** (móvil): `https://soler5.github.io/ohana-tv/admin.html`. Solo pueden entrar tu cuenta de Gmail y las que autorices desde el propio panel.
+- **TVs** (LG y TD Systems): abren `https://tv.ohanabearbox.es` en el navegador. Ambas muestran lo mismo porque leen el mismo horario.
+- **Admin** (móvil): `https://admin.ohanabearbox.es` (redirige a `https://tv.ohanabearbox.es/admin.html`). Solo pueden entrar tu cuenta de Gmail y las que autorices desde el propio panel.
 - **Backend**: Google Apps Script. El horario se guarda en una hoja de cálculo y las imágenes en Drive. La hora la marca Google (Madrid), no el reloj de la TV.
 
 ```
@@ -27,7 +27,7 @@ docs/config.js               URL del backend y Client ID (rellenar)
 1. En <https://console.cloud.google.com> crea un proyecto (p. ej. "Ohana TV").
 2. *APIs y servicios → Pantalla de consentimiento de OAuth*: tipo **Externo**, rellena el nombre y tu email. Puedes dejarla en modo "Prueba" añadiendo como usuarios de prueba las cuentas que vayan a administrar, o publicarla.
 3. *Credenciales → Crear credenciales → ID de cliente de OAuth* → **Aplicación web**.
-   En **Orígenes de JavaScript autorizados** añade `https://soler5.github.io`.
+   En **Orígenes de JavaScript autorizados** añade `https://tv.ohanabearbox.es`.
 4. Copia el ID de cliente (`….apps.googleusercontent.com`).
 5. En Apps Script, en la función `setClientId`, sustituye `PEGA_AQUI_TU_CLIENT_ID…` por ese ID y ejecútala.
 
@@ -42,18 +42,26 @@ docs/config.js               URL del backend y Client ID (rellenar)
 ### 4. Configurar y publicar la web
 1. Edita `docs/config.js` y pon `API_URL` (la URL `/exec`) y `CLIENT_ID`. Haz commit y push.
 2. En GitHub: **Settings → Pages → Build and deployment → Deploy from a branch**, rama `main`, carpeta `/docs`.
-   En un par de minutos la web está en `https://soler5.github.io/ohana-tv/`.
    (GitHub Pages gratis necesita que el repositorio sea **público**. `config.js` no contiene secretos: la URL y el Client ID son públicos por diseño.)
+3. En la misma página, en **Custom domain**, comprueba que aparece `tv.ohanabearbox.es` (lo toma del archivo `docs/CNAME`) y, cuando GitHub lo permita, marca **Enforce HTTPS**. El certificado puede tardar desde minutos hasta unas horas.
+4. Recomendado: en la configuración de tu cuenta de GitHub, **Settings → Pages → Add a domain**, verifica `ohanabearbox.es` (GitHub te da un registro TXT para IONOS). Así nadie más puede usar tus subdominios en GitHub Pages.
 
-### 5. Las TVs
-1. Abre el navegador de cada TV y entra en `https://soler5.github.io/ohana-tv/`. Guárdala en favoritos o como página de inicio.
+### 5. Subdominios en IONOS
+1. **IONOS → Dominios y SSL → `ohanabearbox.es` → DNS**: añade un registro **CNAME** con host `tv` y destino `soler5.github.io`.
+   Si IONOS ha creado registros A o AAAA para `tv`, bórralos: chocan con el CNAME.
+2. Crea el subdominio `admin` y en su destino elige **Redirección (HTTP 301)** a `https://tv.ohanabearbox.es/admin.html`.
+3. Comprueba que `https://tv.ohanabearbox.es` carga. Mientras el DNS no esté listo, la web no se ve
+   (la antigua dirección `soler5.github.io/ohana-tv` redirige al subdominio).
+
+### 6. Las TVs
+1. Abre el navegador de cada TV y entra en `https://tv.ohanabearbox.es`. Guárdala en favoritos o como página de inicio.
 2. Pulsa **OK** en el mando para pantalla completa.
 3. Desactiva el salvapantallas y el apagado automático:
    - **LG (webOS)**: Ajustes → General → Ahorro de energía → *Apagado automático* desactivado. En *Ajustes → General → Sistema → Configuración adicional* desactiva el *Salvapantallas*, si aparece.
    - **TD Systems** (Android TV/Google TV o VIDAA según modelo): Ajustes → Sistema/Energía → *Temporizador de apagado* y *Salvapantallas / Protector de pantalla* en "Nunca".
 
 ## Uso diario
-En el móvil abre `…/admin.html`, entra con Google y:
+En el móvil abre `https://admin.ohanabearbox.es`, entra con Google y:
 - **Nueva clase**: nombre, días, hora de inicio y fin, y foto (se reduce automáticamente).
 - **Editar / ✕** en la lista para cambiar o borrar.
 - **Cuentas con acceso**: solo el propietario (la cuenta que ejecutó `setup`) puede añadir o quitar cuentas.
@@ -63,8 +71,9 @@ Si no hay clase en curso, muestran la imagen de la siguiente con el texto "Próx
 Si dos clases se solapan, se muestra la que empezó más tarde.
 
 ## Problemas frecuentes
+- **`tv.ohanabearbox.es` no carga**: revisa el CNAME en IONOS (puede tardar hasta unas horas en propagarse) y que en GitHub Pages el dominio aparezca sin errores.
 - **La TV dice "Falta configurar API_URL"**: falta rellenar `docs/config.js` o GitHub Pages aún no se ha actualizado.
 - **"La cuenta … no tiene acceso"**: añádela desde *Cuentas con acceso* con la cuenta propietaria.
 - **"Client ID no coincide"**: el `CLIENT_ID` de `config.js` y el de `setClientId` deben ser el mismo.
-- **El botón de Google no aparece o da error de origen**: revisa que `https://soler5.github.io` esté en los orígenes autorizados del ID de cliente.
+- **El botón de Google no aparece o da error de origen**: revisa que `https://tv.ohanabearbox.es` esté en los orígenes autorizados del ID de cliente.
 - **La imagen no se ve en la TV**: los archivos de la carpeta de Drive deben estar compartidos como "Cualquier persona con el enlace" (el backend lo hace solo al subirlos).
