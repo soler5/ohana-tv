@@ -90,7 +90,7 @@ Configuración (una sola vez):
 ## Uso diario
 En el móvil abre `https://admin.ohanabearbox.es`, entra con Google y elige el día con las flechas ‹ ›, el botón **Hoy** o el selector de fecha:
 - **Imagen del día**: la de la clase que se repite ese día. Se ve todo el día salvo cuando hay una clase específica.
-- **Clases específicas**: nombre, imagen y una o varias horas de inicio (por ejemplo 10:00 y 18:00). Cada hora dura 1 hora; su imagen aparece 1 minuto antes de empezar y se ve hasta que acaba.
+- **Clases específicas**: nombre, imagen y una o varias horas de inicio (por ejemplo 10:00 y 18:00). Su imagen se ve desde 1 minuto antes de la hora de inicio hasta 1 minuto antes de acabar (una clase a las 10:00 se ve de 9:59 a 10:58; a las 10:59 ya aparece lo siguiente).
 - **Vaciar este día**: borra su imagen del día y sus clases específicas.
 - **Imagen general de reserva**: solo se usa en los días sin imagen del día.
 - **Cuentas con acceso**: solo el propietario (la cuenta que ejecutó `setup`) puede añadir o quitar cuentas.
