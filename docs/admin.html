@@ -27,7 +27,7 @@
   button.danger { color: var(--bad); }
   button:disabled { opacity: .5; }
   .actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
-  #preview { display: none; width: 100%; max-height: 220px; object-fit: contain; background: #000; border-radius: 8px; margin-top: 8px; }
+  #preview, #defPreview { display: none; width: 100%; max-height: 220px; object-fit: contain; background: #000; border-radius: 8px; margin-top: 8px; }
   .cls { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .cls:first-of-type { border-top: 0; }
   .cls img, .cls .noimg { width: 72px; height: 48px; object-fit: cover; border-radius: 6px; background: #ddd; flex: none; }
@@ -59,17 +59,28 @@
 
   <div id="app" class="hidden">
     <section class="card">
-      <h2 id="formTitle">Nueva clase</h2>
+      <h2>Imagen por defecto</h2>
+      <p class="muted" style="margin:0">Se muestra en las TVs siempre que no haya una clase específica a esa hora.</p>
+      <img id="defPreview" alt="">
+      <p id="defNone" class="muted">Sin imagen por defecto.</p>
+      <label for="defImg">Cambiar imagen</label>
+      <input type="file" id="defImg" accept="image/*">
+      <div class="actions">
+        <button type="button" class="primary" id="defSave" disabled>Guardar imagen por defecto</button>
+        <button type="button" class="danger hidden" id="defClear">Quitar</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 id="formTitle">Nueva clase específica</h2>
       <form id="form">
         <input type="hidden" id="fid">
         <label for="fnombre">Nombre</label>
         <input type="text" id="fnombre" required maxlength="60" placeholder="Spinning">
         <label>Días</label>
         <div class="days" id="fdias"></div>
-        <div class="row">
-          <div><label for="finicio">Empieza</label><input type="time" id="finicio" required></div>
-          <div><label for="ffin">Termina</label><input type="time" id="ffin" required></div>
-        </div>
+        <label for="finicio">Hora de inicio <span class="muted">(dura 1 hora)</span></label>
+        <input type="time" id="finicio" required max="23:00" step="300">
         <label for="fimg">Imagen <span id="imgHint"></span></label>
         <input type="file" id="fimg" accept="image/*">
         <img id="preview" alt="">
@@ -81,7 +92,7 @@
     </section>
 
     <section class="card">
-      <h2>Horario</h2>
+      <h2>Clases específicas</h2>
       <div id="list" class="muted">Cargando…</div>
     </section>
 
@@ -202,8 +213,8 @@ function resetForm() {
   $('fid').value = '';
   pendingImage = null;
   $('preview').style.display = 'none';
-  $('formTitle').textContent = 'Nueva clase';
-  $('imgHint').textContent = '';
+  $('formTitle').textContent = 'Nueva clase específica';
+  $('imgHint').textContent = '(si no pones ninguna, se usa la imagen por defecto)';
   $('cancelBtn').classList.add('hidden');
   buildDays([]);
 }
@@ -215,7 +226,6 @@ function editClass(id) {
   $('fid').value = c.id;
   $('fnombre').value = c.nombre;
   $('finicio').value = c.inicio;
-  $('ffin').value = c.fin;
   buildDays(c.dias);
   $('formTitle').textContent = 'Editar clase';
   $('imgHint').textContent = '(déjala vacía para mantener la actual)';
@@ -233,8 +243,10 @@ async function deleteClass(id) {
 
 async function loadClasses() {
   try {
-    classes = (await api('list')).classes;
+    var data = await api('list');
+    classes = data.classes;
     renderClasses();
+    renderDefault(data.porDefecto);
   } catch (e) { $('list').textContent = e.message; }
 }
 
@@ -295,8 +307,7 @@ $('form').onsubmit = async function (e) {
   e.preventDefault();
   var dias = Array.prototype.map.call($('fdias').querySelectorAll('input:checked'), function (i) { return +i.value; });
   if (!dias.length) { toast('Elige al menos un día', true); return; }
-  if ($('ffin').value <= $('finicio').value) { toast('La hora de fin debe ser posterior', true); return; }
-  if (!$('fid').value && !pendingImage && !confirm('¿Guardar sin imagen?')) return;
+  if ($('finicio').value > '23:00') { toast('La última clase puede empezar a las 23:00', true); return; }
   var btn = $('saveBtn');
   btn.disabled = true;
   btn.textContent = 'Guardando…';
@@ -306,7 +317,6 @@ $('form').onsubmit = async function (e) {
       nombre: $('fnombre').value.trim(),
       dias: dias,
       inicio: $('finicio').value,
-      fin: $('ffin').value,
       imagen: pendingImage
     } });
     toast('Guardada');
@@ -319,6 +329,52 @@ $('form').onsubmit = async function (e) {
     btn.textContent = 'Guardar';
   }
 };
+
+/* ---------- Imagen por defecto ---------- */
+
+var pendingDefault = null;
+
+function renderDefault(url) {
+  $('defPreview').style.display = url ? 'block' : 'none';
+  if (url) $('defPreview').src = url;
+  $('defNone').classList.toggle('hidden', !!url);
+  $('defClear').classList.toggle('hidden', !url);
+  $('defImg').value = '';
+  pendingDefault = null;
+  $('defSave').disabled = true;
+}
+
+$('defImg').onchange = async function () {
+  var f = this.files[0];
+  pendingDefault = null;
+  $('defSave').disabled = true;
+  if (!f) return;
+  try {
+    pendingDefault = await resizeImage(f);
+    $('defPreview').src = pendingDefault;
+    $('defPreview').style.display = 'block';
+    $('defSave').disabled = false;
+  } catch (e) { toast(e.message, true); }
+};
+
+async function saveDefault(imagen) {
+  var btn = $('defSave');
+  btn.disabled = true;
+  btn.textContent = 'Guardando…';
+  try {
+    var d = await api('setDefault', { imagen: imagen });
+    renderDefault(d.porDefecto);
+    toast(imagen ? 'Imagen por defecto guardada' : 'Imagen por defecto quitada');
+  } catch (e) {
+    toast(e.message, true);
+    btn.disabled = !pendingDefault;
+  } finally {
+    btn.textContent = 'Guardar imagen por defecto';
+  }
+}
+
+$('defSave').onclick = function () { if (pendingDefault) saveDefault(pendingDefault); };
+$('defClear').onclick = function () { if (confirm('¿Quitar la imagen por defecto?')) saveDefault(null); };
 
 /* ---------- Cuentas ---------- */
 
@@ -354,7 +410,7 @@ $('addAdminForm').onsubmit = async function (e) {
 
 /* ---------- Arranque ---------- */
 
-buildDays([]);
+resetForm();
 if (!OHANA_CONFIG.API_URL || !OHANA_CONFIG.CLIENT_ID) {
   $('login').innerHTML = '<h2>Falta configuración</h2><p class="muted">Rellena API_URL y CLIENT_ID en docs/config.js.</p>';
 } else {

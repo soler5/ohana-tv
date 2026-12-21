@@ -4,6 +4,7 @@
  * - Horario en una hoja de cálculo (pestaña "Clases").
  * - Imágenes en una carpeta de Drive (compartidas "cualquiera con el enlace").
  * - Lista de administradores en la pestaña "Admins" (el propietario siempre lo es).
+ * - Imagen por defecto: se muestra cuando no hay ninguna clase específica en curso.
  * - La hora la decide el servidor (zona Europe/Madrid), no el reloj de la TV.
  *
  * Instalación: pega este archivo en script.google.com, ejecuta `setup` una vez
@@ -11,6 +12,7 @@
  */
 
 var TZ = 'Europe/Madrid';
+var CLASS_MINUTES = 60; // todas las clases duran 1 hora
 var CLASS_HEADERS = ['id', 'nombre', 'dias', 'inicio', 'fin', 'imagenId', 'actualizado'];
 var DAY_NAMES = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
 
@@ -95,12 +97,21 @@ function toMinutes_(hhmm) {
   return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : -1;
 }
 
+function fromMinutes_(m) {
+  var h = Math.floor(m / 60), mm = m % 60;
+  return (h < 10 ? '0' : '') + h + ':' + (mm < 10 ? '0' : '') + mm;
+}
+
+function endOf_(inicio) {
+  return fromMinutes_(toMinutes_(inicio) + CLASS_MINUTES);
+}
+
 function imageUrl_(id) {
   return id ? 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(id) + '&sz=w1920' : '';
 }
 
 function publicClass_(c) {
-  return { id: c.id, nombre: c.nombre, inicio: c.inicio, fin: c.fin, imagen: imageUrl_(c.imagenId) };
+  return { id: c.id, nombre: c.nombre, inicio: c.inicio, fin: endOf_(c.inicio), imagen: imageUrl_(c.imagenId) };
 }
 
 /**
@@ -111,7 +122,7 @@ function computeState_(classes, weekday, minutes) {
   var current = null;
   classes.forEach(function (c) {
     if (c.dias.indexOf(weekday) === -1) return;
-    var s = toMinutes_(c.inicio), f = toMinutes_(c.fin);
+    var s = toMinutes_(c.inicio), f = s + CLASS_MINUTES;
     if (minutes >= s && minutes < f) {
       // Si se solapan, gana la que empezó más tarde.
       if (!current || s > toMinutes_(current.inicio)) current = c;
@@ -146,6 +157,7 @@ function getScreenState_(now) {
   var weekday = parseInt(Utilities.formatDate(now, TZ, 'u'), 10); // 1 = lunes … 7 = domingo
   var hhmm = Utilities.formatDate(now, TZ, 'HH:mm');
   var state = computeState_(readClasses_(), weekday, toMinutes_(hhmm));
+  state.porDefecto = imageUrl_(defaultImageId_()) || null;
   state.ok = true;
   state.hora = hhmm;
   state.dia = DAY_NAMES[weekday];
@@ -198,6 +210,22 @@ function saveImage_(dataUrl, nombre) {
 function trashImage_(id) {
   if (!id) return;
   try { DriveApp.getFileById(id).setTrashed(true); } catch (e) { /* ya no existe */ }
+}
+
+function defaultImageId_() {
+  return PropertiesService.getScriptProperties().getProperty('DEFAULT_IMAGE_ID') || '';
+}
+
+function setDefaultImage_(dataUrl) {
+  var props = PropertiesService.getScriptProperties();
+  var old = defaultImageId_();
+  if (dataUrl) {
+    props.setProperty('DEFAULT_IMAGE_ID', saveImage_(dataUrl, 'por-defecto'));
+  } else {
+    props.deleteProperty('DEFAULT_IMAGE_ID');
+  }
+  trashImage_(old);
+  return { porDefecto: imageUrl_(defaultImageId_()) || null };
 }
 
 /* ------------------------------------------------------------------ */
@@ -256,8 +284,11 @@ function handleAdmin_(email, body) {
             var p = publicClass_(c);
             p.dias = c.dias;
             return p;
-          })
+          }),
+          porDefecto: imageUrl_(defaultImageId_()) || null
         };
+      case 'setDefault':
+        return setDefaultImage_(body.imagen || null);
       case 'save':
         return saveClass_(body.clase || {});
       case 'delete':
@@ -281,10 +312,10 @@ function handleAdmin_(email, body) {
 function saveClass_(c) {
   var nombre = String(c.nombre || '').trim();
   var dias = (c.dias || []).map(Number).filter(function (d) { return d >= 1 && d <= 7; });
-  var s = toMinutes_(c.inicio), f = toMinutes_(c.fin);
+  var s = toMinutes_(c.inicio);
   if (!nombre) throw new Error('Falta el nombre');
   if (!dias.length) throw new Error('Elige al menos un día');
-  if (s < 0 || f < 0 || f <= s) throw new Error('Horario no válido');
+  if (s < 0 || s + CLASS_MINUTES > 24 * 60) throw new Error('Hora no válida (la última clase puede empezar a las 23:00)');
 
   var sh = sheet_('Clases');
   var row = c.id ? findRow_(sh, c.id) : -1;
@@ -295,7 +326,7 @@ function saveClass_(c) {
     imagenId = saveImage_(c.imagen, nombre);
     trashImage_(oldImage);
   }
-  var values = [[id, nombre, dias.join(','), c.inicio, c.fin, imagenId,
+  var values = [[id, nombre, dias.join(','), fromMinutes_(s), endOf_(fromMinutes_(s)), imagenId,
     Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm')]];
   if (row < 0) row = sh.getLastRow() + 1;
   sh.getRange(row, 1, 1, values[0].length).setNumberFormat('@').setValues(values);

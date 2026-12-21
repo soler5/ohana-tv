@@ -98,12 +98,21 @@
       return;
     }
     statusDot.style.display = 'none';
-    var c = data.current, n = data.next;
-    if (c) {
-      label.style.display = 'none';
-      if (c.imagen) { msg.style.display = 'none'; showImage(c.imagen); }
-      else { showImage(null); setMsg(c.nombre, c.inicio + ' – ' + c.fin); }
+    var c = data.current, n = data.next, def = data.porDefecto;
+    label.style.display = 'none';
+    if (c && c.imagen) {
+      // Clase específica con su propia imagen.
+      msg.style.display = 'none';
+      showImage(c.imagen);
+    } else if (def) {
+      // No hay clase específica (o no tiene imagen): imagen por defecto.
+      msg.style.display = 'none';
+      showImage(def);
+    } else if (c) {
+      showImage(null);
+      setMsg(c.nombre, c.inicio + ' – ' + c.fin);
     } else if (n) {
+      // Sin imagen por defecto: se anuncia la próxima clase.
       var when = n.dentroDeDias === 0 ? 'a las ' + n.inicio
         : (n.dentroDeDias === 1 ? 'mañana a las ' + n.inicio : n.dia + ' a las ' + n.inicio);
       if (n.imagen) {
@@ -113,12 +122,10 @@
         label.style.display = 'block';
       } else {
         showImage(null);
-        label.style.display = 'none';
         setMsg('Próxima clase: ' + n.nombre, when);
       }
     } else {
       showImage(null);
-      label.style.display = 'none';
       setMsg('Ohana', 'No hay clases programadas');
     }
   }

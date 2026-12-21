@@ -62,12 +62,17 @@ docs/config.js               URL del backend y Client ID (rellenar)
 
 ## Uso diario
 En el móvil abre `https://admin.ohanabearbox.es`, entra con Google y:
-- **Nueva clase**: nombre, días, hora de inicio y fin, y foto (se reduce automáticamente).
+- **Imagen por defecto**: la que se ve siempre que no haya una clase específica a esa hora (por ejemplo, la de la clase que más se repite). Basta con subirla una vez.
+- **Nueva clase específica**: nombre, días, hora de inicio (todas duran 1 hora) y, opcionalmente, una foto. Si no le pones foto, se muestra la imagen por defecto.
 - **Editar / ✕** en la lista para cambiar o borrar.
 - **Cuentas con acceso**: solo el propietario (la cuenta que ejecutó `setup`) puede añadir o quitar cuentas.
 
+Qué muestran las TVs en cada momento:
+1. Si hay una clase específica en curso con foto, su foto.
+2. Si no, la imagen por defecto.
+3. Si no hay imagen por defecto, la foto de la próxima clase con el texto "Próxima clase: … a las …".
+
 Las TVs consultan el horario cada 30 segundos, así que los cambios tardan como mucho medio minuto en verse.
-Si no hay clase en curso, muestran la imagen de la siguiente con el texto "Próxima clase: … a las …".
 Si dos clases se solapan, se muestra la que empezó más tarde.
 
 ## Problemas frecuentes
