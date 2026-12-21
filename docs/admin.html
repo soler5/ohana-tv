@@ -29,23 +29,14 @@
   .muted { color: var(--muted); font-size: 14px; }
   .hidden { display: none !important; }
 
-  /* Calendario */
-  .cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-  .cal-head b { font-size: 16px; }
-  .cal-head button { padding: 6px 14px; }
-  .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
-  .cal .dow { text-align: center; font-size: 12px; color: var(--muted); padding: 2px 0; }
-  .cal .day { border: 1px solid var(--line); border-radius: 8px; min-height: 50px; padding: 4px 2px; font-size: 14px; background: #fff; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 3px; }
-  .cal .day.other { opacity: .35; }
-  .cal .day.past { color: var(--muted); background: #fafafa; }
-  .cal .day.today { border-color: var(--ink); font-weight: 700; }
-  .cal .day.sel { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .marks { display: flex; gap: 3px; align-items: center; font-size: 10px; line-height: 1; }
-  .mk-day { width: 8px; height: 8px; border-radius: 2px; background: #495057; }
-  .mk-n { background: var(--accent); color: #fff; border-radius: 6px; padding: 1px 4px; font-weight: 700; }
-  .sel .mk-day { background: #fff; } .sel .mk-n { background: #fff; color: var(--accent); }
-  .legend { font-size: 12px; color: var(--muted); margin-top: 8px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-  .legend span { display: inline-flex; gap: 4px; align-items: center; }
+  /* Navegación por días */
+  .daynav { display: flex; align-items: center; gap: 8px; }
+  .daynav button.arrow { font-size: 22px; padding: 4px 16px; line-height: 1.2; }
+  .daynav .mid { flex: 1; text-align: center; }
+  .daynav h2 { margin: 0; font-size: 17px; }
+  .daynav .rel { font-size: 13px; color: var(--accent); font-weight: 600; min-height: 16px; }
+  .jump { display: flex; gap: 8px; margin-top: 10px; }
+  .jump input { flex: 1; }
 
   .cls { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .cls:first-child { border-top: 0; }
@@ -78,21 +69,16 @@
   </section>
 
   <div id="app" class="hidden">
-    <section class="card">
-      <div class="cal-head">
-        <button type="button" id="prevMonth" aria-label="Mes anterior">‹</button>
-        <b id="monthName"></b>
-        <button type="button" id="nextMonth" aria-label="Mes siguiente">›</button>
-      </div>
-      <div class="cal" id="cal"></div>
-      <div class="legend">
-        <span><i class="mk-day"></i> tiene imagen del día</span>
-        <span><i class="mk-n">2</i> clases específicas</span>
-      </div>
-    </section>
-
     <section class="card" id="dayCard">
-      <h2 id="dayTitle"></h2>
+      <div class="daynav">
+        <button type="button" class="arrow" id="prevDay" aria-label="Día anterior">‹</button>
+        <div class="mid"><div class="rel" id="dayRel"></div><h2 id="dayTitle"></h2></div>
+        <button type="button" class="arrow" id="nextDay" aria-label="Día siguiente">›</button>
+      </div>
+      <div class="jump">
+        <input type="date" id="jumpDate" aria-label="Ir a una fecha">
+        <button type="button" id="todayBtn">Hoy</button>
+      </div>
 
       <h3>Imagen del día</h3>
       <p class="muted" style="margin:0">La de la clase que se repite ese día. Se ve siempre que no haya una clase específica.</p>
@@ -130,19 +116,7 @@
         </div>
       </form>
 
-      <h3>Copiar este día</h3>
-      <p class="muted" style="margin:0">Copia la imagen del día y sus clases específicas. Lo que hubiera en los días de destino se reemplaza.</p>
-      <div class="row" style="margin-top:8px">
-        <span class="muted">Mismo día de la semana, las próximas</span>
-        <input type="number" id="copyWeeks" min="1" max="52" value="4" style="width:70px">
-        <span class="muted">semanas</span>
-      </div>
-      <div class="actions"><button type="button" id="copyWeeksBtn">Copiar a esas semanas</button></div>
-      <div class="row" style="margin-top:10px">
-        <input type="date" id="copyDate" class="grow">
-        <button type="button" id="copyDateBtn">Copiar a esa fecha</button>
-      </div>
-      <div class="actions"><button type="button" class="danger" id="clearDayBtn">Vaciar este día</button></div>
+      <div class="actions" style="margin-top:20px"><button type="button" class="danger" id="clearDayBtn">Vaciar este día</button></div>
     </section>
 
     <section class="card">
@@ -179,7 +153,6 @@ var isOwner = false;
 var data = { especificas: [], dias: {}, porDefecto: null };
 var today = isoDate(new Date());
 var selected = today;
-var viewMonth = new Date(); viewMonth.setDate(1);
 var horas = [];
 var pending = { day: null, def: null, esp: null };
 var $ = function (id) { return document.getElementById(id); };
@@ -287,7 +260,6 @@ $('logout').onclick = function () { signOut(); };
 
 async function load() {
   data = await api('list');
-  renderCalendar();
   renderDay();
   renderDefault();
 }
@@ -299,49 +271,24 @@ function espOn(date) {
     .sort(function (a, b) { return a.horas[0].localeCompare(b.horas[0]); });
 }
 
-function renderCalendar() {
-  var m = viewMonth.toLocaleDateString('es-ES', { month: 'long', year: 'numeric' });
-  $('monthName').textContent = m.charAt(0).toUpperCase() + m.slice(1);
-  var html = DOW.map(function (d) { return '<div class="dow">' + d + '</div>'; }).join('');
-  var cur = new Date(viewMonth);
-  cur.setDate(1 - (cur.getDay() + 6) % 7); // empieza en lunes
-  for (var i = 0; i < 42; i++) {
-    if (i === 35 && cur.getMonth() !== viewMonth.getMonth()) break; // 5 semanas bastan
-    var iso = isoDate(cur);
-    var n = espOn(iso).length;
-    var cls = 'day';
-    if (cur.getMonth() !== viewMonth.getMonth()) cls += ' other';
-    if (iso < today) cls += ' past';
-    if (iso === today) cls += ' today';
-    if (iso === selected) cls += ' sel';
-    html += '<div class="' + cls + '" data-date="' + iso + '">' + cur.getDate() +
-      '<span class="marks">' + (data.dias[iso] ? '<i class="mk-day"></i>' : '') +
-      (n ? '<i class="mk-n">' + n + '</i>' : '') + '</span></div>';
-    cur.setDate(cur.getDate() + 1);
-  }
-  $('cal').innerHTML = html;
-}
-
 function selectDate(iso) {
   selected = iso;
-  var d = parseDate(iso);
-  viewMonth = new Date(d.getFullYear(), d.getMonth(), 1);
   closeEspForm();
-  renderCalendar();
   renderDay();
 }
 
-$('cal').onclick = function (e) {
-  var d = e.target.closest('.day');
-  if (d) selectDate(d.dataset.date);
-};
-$('prevMonth').onclick = function () { viewMonth.setMonth(viewMonth.getMonth() - 1); renderCalendar(); };
-$('nextMonth').onclick = function () { viewMonth.setMonth(viewMonth.getMonth() + 1); renderCalendar(); };
+$('prevDay').onclick = function () { selectDate(addDays(selected, -1)); };
+$('nextDay').onclick = function () { selectDate(addDays(selected, 1)); };
+$('todayBtn').onclick = function () { selectDate(today); };
+$('jumpDate').onchange = function () { if (this.value) selectDate(this.value); };
 
 /* ---------- Día seleccionado ---------- */
 
 function renderDay() {
   $('dayTitle').textContent = longDate(selected);
+  var diff = Math.round((parseDate(selected) - parseDate(today)) / 86400000);
+  $('dayRel').textContent = diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : diff === -1 ? 'Ayer' : '';
+  $('jumpDate').value = selected;
   var img = data.dias[selected];
   $('dayPreview').style.display = img ? 'block' : 'none';
   if (img) $('dayPreview').src = img;
@@ -360,7 +307,6 @@ function renderDay() {
       '<button class="small" data-edit="' + esc(c.id) + '">Editar</button>' +
       '<button class="small danger" data-del="' + esc(c.id) + '">✕</button></div>';
   }).join('') : 'Ninguna.';
-  $('copyDate').value = '';
 }
 
 // Reduce la foto del móvil a 1920 px de lado máximo, en JPEG.
@@ -476,25 +422,7 @@ $('espForm').onsubmit = async function (e) {
   if (ok) closeEspForm();
 };
 
-/* ---------- Copiar / vaciar ---------- */
-
-function copyTo(btn, dates) {
-  var msg = dates.length === 1 ? 'el ' + longDate(dates[0]).toLowerCase() : dates.length + ' días (hasta el ' + longDate(dates[dates.length - 1]).toLowerCase() + ')';
-  if (!confirm('¿Copiar este día a ' + msg + '? Se reemplaza lo que hubiera.')) return;
-  run(btn, 'Copiando…', function () { return api('copyDia', { desde: selected, hasta: dates }); }, 'Copiado');
-}
-$('copyWeeksBtn').onclick = function () {
-  var n = Math.max(1, Math.min(52, parseInt($('copyWeeks').value, 10) || 0));
-  var dates = [];
-  for (var i = 1; i <= n; i++) dates.push(addDays(selected, 7 * i));
-  copyTo(this, dates);
-};
-$('copyDateBtn').onclick = function () {
-  var d = $('copyDate').value;
-  if (!d) { toast('Elige la fecha', true); return; }
-  if (d === selected) { toast('Elige otro día', true); return; }
-  copyTo(this, [d]);
-};
+/* ---------- Vaciar ---------- */
 $('clearDayBtn').onclick = function () {
   if (confirm('¿Vaciar ' + longDate(selected).toLowerCase() + '? Se borran la imagen del día y sus clases específicas.')) {
     run(this, 'Vaciando…', function () { return api('clearDia', { fecha: selected }); }, 'Día vaciado');

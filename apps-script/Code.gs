@@ -197,7 +197,7 @@ function saveImage_(dataUrl, nombre) {
   return file.getId();
 }
 
-/** Una misma imagen puede usarse en varios días (al copiar): solo se borra si nadie la usa. */
+/** Solo se borra una imagen de Drive si ya no la usa nada. */
 function imageInUse_(id) {
   if (!id) return false;
   if (defaultImageId_() === id) return true;
@@ -271,8 +271,6 @@ function handleAdmin_(email, body) {
         return deleteEspecifica_(body.id);
       case 'setDia':
         return setDia_(body.fecha, body.imagen || null);
-      case 'copyDia':
-        return copyDia_(body.desde, body.hasta || []);
       case 'clearDia':
         return clearDia_(body.fecha);
       case 'setDefault':
@@ -382,27 +380,6 @@ function clearDia_(fecha) {
   setDiaImageId_(fecha, '');
   imgs.forEach(releaseImage_);
   return {};
-}
-
-/** Copia la imagen del día y las clases específicas de `desde` a cada fecha de `hasta` (las reemplaza). */
-function copyDia_(desde, hasta) {
-  checkDate_(desde);
-  if (!hasta.length) throw new Error('Elige a qué días copiar');
-  if (hasta.length > 60) throw new Error('Como mucho 60 días a la vez');
-  var dias = readDias_();
-  var source = readEspecificas_().filter(function (c) { return c.fecha === desde; });
-  var sh = sheet_('Especificas');
-  hasta.forEach(function (f) {
-    checkDate_(f);
-    if (f === desde) return;
-    clearDia_(f);
-    setDiaImageId_(f, dias[desde] || '');
-    source.forEach(function (c) {
-      sh.appendRow([Utilities.getUuid(), c.nombre, f, c.horas.join(','), c.imagenId, now_()]);
-    });
-  });
-  sh.getRange(1, 1, sh.getLastRow(), 6).setNumberFormat('@');
-  return { copiados: hasta.length };
 }
 
 function setDefaultImage_(dataUrl) {
