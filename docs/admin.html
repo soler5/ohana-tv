@@ -36,13 +36,14 @@
   .hidden { display: none !important; }
 
   /* Navegación por días */
-  .daynav { display: flex; align-items: center; gap: 8px; }
-  .daynav button.arrow { font-size: 22px; padding: 4px 16px; line-height: 1.2; }
-  .daynav .mid { flex: 1; text-align: center; }
-  .daynav h2 { margin: 0; font-size: 17px; }
-  .daynav .rel { font-size: 13px; color: var(--accent); font-weight: 600; min-height: 16px; }
-  .jump { display: flex; gap: 8px; margin-top: 10px; }
-  .jump input { flex: 1; }
+  .daynav { display: flex; align-items: center; gap: 6px; }
+  .daynav button { font-size: 20px; padding: 6px 14px; line-height: 1.2; flex: none; }
+  .daynav #todayBtn { font-size: 14px; padding: 9px 12px; }
+  .datepick { position: relative; flex: 1; min-width: 0; margin: 0; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px 6px; text-align: center; }
+  .datepick span { display: block; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .datepick span b { color: var(--accent); }
+  /* El selector nativo de fecha va invisible encima del texto: al tocar la fecha se abre el calendario. */
+  .datepick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; cursor: pointer; }
 
   .cls { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
   .cls:first-child { border-top: 0; }
@@ -78,13 +79,13 @@
   <div id="app" class="hidden">
     <section class="card" id="dayCard">
       <div class="daynav">
-        <button type="button" class="arrow" id="prevDay" aria-label="Día anterior">‹</button>
-        <div class="mid"><div class="rel" id="dayRel"></div><h2 id="dayTitle"></h2></div>
-        <button type="button" class="arrow" id="nextDay" aria-label="Día siguiente">›</button>
-      </div>
-      <div class="jump">
-        <input type="date" id="jumpDate" aria-label="Ir a una fecha">
-        <button type="button" id="todayBtn">Hoy</button>
+        <button type="button" id="prevDay" aria-label="Día anterior">‹</button>
+        <label class="datepick">
+          <span id="dayTitle"></span>
+          <input type="date" id="jumpDate" aria-label="Elegir fecha">
+        </label>
+        <button type="button" id="nextDay" aria-label="Día siguiente">›</button>
+        <button type="button" id="todayBtn" class="hidden">Hoy</button>
       </div>
 
       <h3>Imagen del día</h3>
@@ -292,9 +293,13 @@ $('jumpDate').onchange = function () { if (this.value) selectDate(this.value); }
 /* ---------- Día seleccionado ---------- */
 
 function renderDay() {
-  $('dayTitle').textContent = longDate(selected);
   var diff = Math.round((parseDate(selected) - parseDate(today)) / 86400000);
-  $('dayRel').textContent = diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : diff === -1 ? 'Ayer' : '';
+  var rel = diff === 0 ? 'Hoy' : diff === 1 ? 'Mañana' : diff === -1 ? 'Ayer' : '';
+  var opts = { weekday: 'short', day: 'numeric', month: 'short' };
+  if (selected.slice(0, 4) !== today.slice(0, 4)) opts.year = 'numeric';
+  var txt = parseDate(selected).toLocaleDateString('es-ES', opts).replace(/\./g, '').replace(/,/g, '');
+  $('dayTitle').innerHTML = rel ? '<b>' + rel + '</b> · ' + esc(txt) : esc(txt.charAt(0).toUpperCase() + txt.slice(1));
+  $('todayBtn').classList.toggle('hidden', diff === 0);
   $('jumpDate').value = selected;
   var img = data.dias[selected];
   $('dayPreview').style.display = img ? 'block' : 'none';
