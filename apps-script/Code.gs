@@ -18,6 +18,7 @@
 
 var TZ = 'Europe/Madrid';
 var CLASS_MINUTES = 60; // todas las clases duran 1 hora
+var LEAD_MINUTES = 1;    // la imagen de una clase aparece 1 minuto antes de empezar
 var SHEETS = {
   Especificas: ['id', 'nombre', 'fecha', 'horas', 'imagenId', 'actualizado'],
   Dias: ['fecha', 'imagenId', 'actualizado'],
@@ -112,7 +113,8 @@ function imageUrl_(id) {
 
 /**
  * Elige la imagen para una fecha y minuto del día. Función pura para poder probarla.
- * Prioridad: clase específica en curso (si se solapan, la que empezó más tarde)
+ * Prioridad: clase específica en curso o a punto de empezar (desde LEAD_MINUTES antes;
+ * si se solapan, la que empieza más tarde)
  * → imagen del día → imagen general.
  */
 function pickImage_(especificas, dias, defaultId, date, minutes) {
@@ -121,7 +123,7 @@ function pickImage_(especificas, dias, defaultId, date, minutes) {
     if (c.fecha !== date || !c.imagenId) return;
     c.horas.forEach(function (h) {
       var s = toMinutes_(h);
-      if (minutes >= s && minutes < s + CLASS_MINUTES && s > bestStart) { best = c; bestStart = s; }
+      if (minutes >= s - LEAD_MINUTES && minutes < s + CLASS_MINUTES && s > bestStart) { best = c; bestStart = s; }
     });
   });
   if (best) return { tipo: 'especifica', nombre: best.nombre, imagenId: best.imagenId };
