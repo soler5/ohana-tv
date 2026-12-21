@@ -1,0 +1,63 @@
+# Sube apps-script/ a Google Apps Script y actualiza la implementación web
+# (misma URL /exec) en cada push a main que toque esa carpeta.
+#
+# Secretos necesarios (Settings → Secrets and variables → Actions):
+#   CLASPRC_JSON  contenido de ~/.clasprc.json tras `clasp login`
+#   SCRIPT_ID     ID de la secuencia de comandos (Apps Script → Configuración del proyecto)
+# Ver README.md, sección "Despliegue automático".
+name: Desplegar Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps-script/**'
+      - '.github/workflows/deploy-apps-script.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: apps-script-deploy
+  cancel-in-progress: false
+
+env:
+  # ID de la implementación web: es el tramo de la URL /exec que hay en docs/config.js.
+  DEPLOYMENT_ID: AKfycbw33qz4yaGWwpaEO7nMqAJjVWPAoZW5_EWqA9E1V08WvFEwAikKcs4M6EG49LraMYk4TA
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar clasp
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: Credenciales y proyecto
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ secrets.SCRIPT_ID }}
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ]; then
+            echo "::error::Faltan los secretos CLASPRC_JSON y/o SCRIPT_ID (ver README)."
+            exit 1
+          fi
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"apps-script"}' "$SCRIPT_ID" > .clasp.json
+
+      - name: Subir código
+        run: clasp push --force
+
+      - name: Actualizar implementación
+        run: |
+          clasp deploy --deploymentId "$DEPLOYMENT_ID" \
+            --description "GitHub ${GITHUB_SHA::7}: $(git log -1 --pretty=%s | cut -c1-80)"
+
+      - name: Comprobar que responde
+        run: |
+          sleep 5
+          curl -fsSL "https://script.google.com/macros/s/$DEPLOYMENT_ID/exec" | tee /tmp/r.json
+          grep -q '"ok":true' /tmp/r.json

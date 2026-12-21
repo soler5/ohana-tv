@@ -37,7 +37,7 @@ docs/config.js               URL del backend y Client ID (rellenar)
    - Quién tiene acceso: **Cualquier usuario** (las TVs no inician sesión; el panel comprueba tu cuenta por su cuenta).
 2. Copia la URL que termina en `/exec`.
 
-> Si cambias `Code.gs` más adelante: *Implementar → Gestionar implementaciones → ✏️ → Versión: nueva*. Así la URL no cambia.
+> Los cambios posteriores de `Code.gs` se despliegan solos desde GitHub (ver "Despliegue automático").
 
 ### 4. Configurar y publicar la web
 1. Edita `docs/config.js` y pon `API_URL` (la URL `/exec`) y `CLIENT_ID`. Haz commit y push.
@@ -59,6 +59,33 @@ docs/config.js               URL del backend y Client ID (rellenar)
 3. Desactiva el salvapantallas y el apagado automático:
    - **LG (webOS)**: Ajustes → General → Ahorro de energía → *Apagado automático* desactivado. En *Ajustes → General → Sistema → Configuración adicional* desactiva el *Salvapantallas*, si aparece.
    - **TD Systems** (Android TV/Google TV o VIDAA según modelo): Ajustes → Sistema/Energía → *Temporizador de apagado* y *Salvapantallas / Protector de pantalla* en "Nunca".
+
+## Despliegue automático de Apps Script
+
+Cada push a `main` que cambie algo en `apps-script/` ejecuta el workflow
+`.github/workflows/deploy-apps-script.yml`. Este sube el código con
+[clasp](https://github.com/google/clasp) y actualiza la implementación web existente,
+así que la URL `/exec` no cambia. El resultado se ve en la pestaña **Actions** de GitHub.
+
+Configuración (una sola vez):
+
+1. **Activa la API de Apps Script** en <https://script.google.com/home/usersettings> (*API de Google Apps Script → Activado*).
+2. **Script ID**: en Apps Script, ⚙️ *Configuración del proyecto → ID de la secuencia de comandos*. Cópialo.
+3. **Credenciales de clasp**. Inicia sesión una vez con tu Gmail en un ordenador con Node.js:
+   ```
+   npx @google/clasp@2.4.2 login
+   ```
+   Se abre el navegador. Acepta y se crea el archivo `.clasprc.json` en tu carpeta de usuario
+   (`C:\Users\TU_USUARIO\.clasprc.json` en Windows, `~/.clasprc.json` en Mac/Linux).
+   Abre ese archivo y copia todo su contenido.
+4. En GitHub: **Settings → Secrets and variables → Actions → New repository secret**:
+   - `CLASPRC_JSON`: el contenido completo de `.clasprc.json`
+   - `SCRIPT_ID`: el ID del paso 2
+5. Ve a **Actions → Desplegar Apps Script → Run workflow** para probarlo.
+
+> `.clasprc.json` da acceso a tu cuenta de Google: guárdalo solo como secreto de GitHub y no lo subas al repositorio.
+> Si algún día deja de funcionar ("invalid_grant"), repite el paso 3 y actualiza el secreto.
+> El workflow sustituye todos los archivos del proyecto de Apps Script por los de `apps-script/`.
 
 ## Uso diario
 En el móvil abre `https://admin.ohanabearbox.es`, entra con Google y elige el día con las flechas ‹ ›, el botón **Hoy** o el selector de fecha:
