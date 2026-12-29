@@ -1,0 +1,56 @@
+# Sube apps-script/ al proyecto de PRUEBA de Apps Script en cada push a la rama
+# `contabilidad`. No toca el proyecto de producción (ese lo despliega
+# deploy-apps-script.yml solo desde main). Usa el mismo secreto CLASPRC_JSON.
+name: Desplegar Apps Script (prueba)
+
+on:
+  push:
+    branches: [contabilidad]
+    paths:
+      - 'apps-script/**'
+      - '.github/workflows/deploy-apps-script-prueba.yml'
+
+concurrency:
+  group: apps-script-deploy-prueba
+  cancel-in-progress: false
+
+env:
+  # ID de la secuencia de comandos del proyecto "Ohana PRUEBA" (no es secreto).
+  SCRIPT_ID: ''
+  # Tramo entre /s/ y /exec de la URL de la implementación de prueba. Vacío = solo sube el código.
+  DEPLOYMENT_ID: ''
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar clasp
+        if: env.SCRIPT_ID != ''
+        run: npm install -g @google/clasp@2.4.2
+
+      - name: Credenciales y proyecto
+        if: env.SCRIPT_ID != ''
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          printf '{"scriptId":"%s","rootDir":"apps-script"}' "$SCRIPT_ID" > .clasp.json
+
+      - name: Subir código
+        if: env.SCRIPT_ID != ''
+        run: clasp push --force
+
+      - name: Actualizar implementación
+        if: env.SCRIPT_ID != '' && env.DEPLOYMENT_ID != ''
+        run: |
+          clasp deploy --deploymentId "$DEPLOYMENT_ID" \
+            --description "Prueba ${GITHUB_SHA::7}: $(git log -1 --pretty=%s | cut -c1-80)"
+          sleep 5
+          curl -fsSL "https://script.google.com/macros/s/$DEPLOYMENT_ID/exec" | tee /tmp/r.json
+          grep -q '"ok":true' /tmp/r.json
