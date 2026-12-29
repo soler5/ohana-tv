@@ -27,13 +27,13 @@ var ACC_SEED = {
 /* Entrada                                                             */
 /* ------------------------------------------------------------------ */
 
-function handleAcc_(rol, b) {
+function handleAcc_(rol, b, email) {
   accEnsureSeed_();
   switch (b.action) {
     // Coach y boss
     case 'accCatalog':   return { conceptos: accReadConceptos_() };
     case 'accMonth':     return { mes: accMes_(b.mes), movimientos: accReadMovs_(accMes_(b.mes)) };
-    case 'accAdd':       return accAdd_(rol, b.mov || {});
+    case 'accAdd':       return accAdd_(email || rol, b.mov || {});
     case 'accUpdate':    return accUpdate_(b.id, b.cambios || {});
     case 'accDelete':    return accDelete_(b.id);
     // Solo boss
@@ -200,7 +200,7 @@ function accConceptoTipo_(id) {
   return c;
 }
 
-function accAdd_(rol, m) {
+function accAdd_(autor, m) {
   var tipo = accTipo_(m.tipo);
   var mes = accMes_(m.mes);
   var c = accConceptoTipo_(m.conceptoId);
@@ -208,7 +208,7 @@ function accAdd_(rol, m) {
   if (c.archivado) throw new Error('"' + c.nombre + '" ya no está disponible');
   var id = Utilities.getUuid();
   var row = [id, tipo, mes, accNombre_(m.nombre), c.id, String(m.talla || '').trim().slice(0, 10),
-    m.activo === false ? '' : 'si', now_(), rol];
+    m.activo === false ? '' : 'si', now_(), autor];
   accAppend_('Movimientos', row);
   return { mov: { id: id, tipo: tipo, mes: mes, nombre: row[3], conceptoId: c.id, talla: row[5], activo: row[6] === 'si', creado: row[7] } };
 }

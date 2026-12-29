@@ -11,9 +11,12 @@
  * Qué ve la TV: clase específica en curso → imagen del día → imagen general.
  * La hora la decide el servidor (Europe/Madrid), no el reloj de la TV.
  *
- * Acceso al panel: sin cuenta de Google. Se elige rol (coach o boss) y se escribe su contraseña.
- * Las contraseñas están en las propiedades del script PASS_COACH y PASS_BOSS (se pueden poner
- * a mano en texto plano: al primer acceso se guardan cifradas). Ver README.md.
+ * Acceso al panel, de dos formas:
+ * - Con Google: cuentas autorizadas (pestaña "Admins"). El propietario entra como boss y el resto como coach.
+ * - Sin Google: se elige rol (coach o boss) y se escribe su contraseña. Las contraseñas están en las
+ *   propiedades del script PASS_COACH y PASS_BOSS (se pueden poner a mano en texto plano: al primer
+ *   acceso se guardan cifradas).
+ * Instalación: ejecuta `setup` una vez y luego `setClientId`. Ver README.md.
  */
 
 var TZ = 'Europe/Madrid';
@@ -23,6 +26,7 @@ var LEAD_MINUTES = 1;    // la imagen de una clase aparece 1 minuto antes de emp
 var SHEETS = {
   Especificas: ['id', 'nombre', 'fecha', 'horas', 'imagenId', 'actualizado'],
   Dias: ['fecha', 'imagenId', 'actualizado'],
+  Admins: ['email'],
   // Contabilidad (ver Contabilidad.gs)
   Conceptos: ['id', 'tipo', 'nombre', 'orden', 'archivado'],
   Precios: ['conceptoId', 'desde', 'precio'],
@@ -51,6 +55,13 @@ function setup() {
   Logger.log('Hoja: https://docs.google.com/spreadsheets/d/' + props.getProperty('SPREADSHEET_ID'));
 }
 
+/** Cambia el valor y ejecuta esta función una vez tras crear el ID de cliente OAuth. */
+function setClientId() {
+  var CLIENT_ID = 'PEGA_AQUI_TU_CLIENT_ID.apps.googleusercontent.com';
+  PropertiesService.getScriptProperties().setProperty('CLIENT_ID', CLIENT_ID);
+  Logger.log('CLIENT_ID guardado');
+}
+
 /* ------------------------------------------------------------------ */
 /* Endpoints                                                           */
 /* ------------------------------------------------------------------ */
@@ -74,8 +85,11 @@ function doPost(e) {
     var body = JSON.parse(e.postData.contents);
     if (body.action === 'login') {
       res = login_(body.rol, body.password);
+    } else if (body.idToken) {
+      var email = verifyIdToken_(body.idToken);
+      res = handleAdmin_(email === owner_() ? 'boss' : 'coach', body, email);
     } else {
-      res = handleAdmin_(verifySession_(body.session), body);
+      res = handleAdmin_(verifySession_(body.session), body, '');
     }
     res.ok = true;
   } catch (err) {
@@ -227,6 +241,44 @@ function authError_(msg) {
   return e;
 }
 
+function verifyIdToken_(token) {
+  if (!token) throw authError_('Inicia sesión');
+  // Google tarda en contestar a tokeninfo: se recuerda el resultado unos minutos
+  // (el token de Google dura 1 h). La lista de cuentas autorizadas se comprueba siempre.
+  var cache = CacheService.getScriptCache();
+  var key = 'tok_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
+  var cached = cache.get(key);
+  if (cached) {
+    if (getAdmins_().indexOf(cached) === -1) throw authError_('La cuenta ' + cached + ' no tiene acceso');
+    return cached;
+  }
+  var resp = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token),
+    { muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) throw authError_('Sesión caducada, vuelve a entrar');
+  var info = JSON.parse(resp.getContentText());
+  var clientId = PropertiesService.getScriptProperties().getProperty('CLIENT_ID');
+  if (!clientId || info.aud !== clientId) throw authError_('Client ID no coincide');
+  if (String(info.email_verified) !== 'true') throw authError_('Email no verificado');
+  var email = String(info.email).toLowerCase();
+  if (getAdmins_().indexOf(email) === -1) throw authError_('La cuenta ' + email + ' no tiene acceso');
+  var left = Number(info.exp) - Math.floor(Date.now() / 1000);
+  if (left > 60) cache.put(key, email, Math.min(600, left - 30));
+  return email;
+}
+
+function owner_() {
+  return PropertiesService.getScriptProperties().getProperty('OWNER_EMAIL');
+}
+
+function getAdmins_() {
+  var list = [owner_()];
+  rows_('Admins').forEach(function (r) {
+    var e = String(r[0]).trim().toLowerCase();
+    if (e && list.indexOf(e) === -1) list.push(e);
+  });
+  return list;
+}
+
 var ROLES = ['coach', 'boss'];
 var SESSION_DAYS = 30;
 var LOGIN_MAX_FAILS = 10;           // intentos fallidos por rol…
@@ -322,13 +374,13 @@ function requireBoss_(rol) {
 /* Acciones de administración                                          */
 /* ------------------------------------------------------------------ */
 
-function handleAdmin_(rol, body) {
+function handleAdmin_(rol, body, email) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     switch (body.action) {
       case 'whoami':
-        return { rol: rol };
+        return { rol: rol, email: email || '' };
       case 'list':
         return listAll_();
       case 'saveEspecifica':
@@ -341,13 +393,22 @@ function handleAdmin_(rol, body) {
         return clearDia_(body.fecha);
       case 'setDefault':
         return setDefaultImage_(body.imagen || null);
+      case 'listAdmins':
+        requireBoss_(rol);
+        return { owner: owner_(), admins: getAdmins_().slice(1) };
+      case 'addAdmin':
+        requireBoss_(rol);
+        return addAdmin_(body.email);
+      case 'removeAdmin':
+        requireBoss_(rol);
+        return removeAdmin_(body.email);
       case 'setRolePassword':
         // Solo el boss cambia contraseñas. Si cambia la suya, recibe una sesión nueva.
         requireBoss_(rol);
         setRolePassword_(checkRol_(body.rol), body.nueva);
         return body.rol === 'boss' ? newSession_('boss') : {};
       default:
-        if (/^acc/.test(body.action || '')) return handleAcc_(rol, body); // Contabilidad.gs
+        if (/^acc/.test(body.action || '')) return handleAcc_(rol, body, email); // Contabilidad.gs
         throw new Error('Acción desconocida');
     }
   } finally {
@@ -468,4 +529,21 @@ function cleanupPast_() {
     }
   });
   imgs.forEach(releaseImage_);
+}
+
+function addAdmin_(email) {
+  email = String(email || '').trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Email no válido');
+  if (getAdmins_().indexOf(email) === -1) sheet_('Admins').appendRow([email]);
+  return {};
+}
+
+function removeAdmin_(email) {
+  email = String(email || '').trim().toLowerCase();
+  var sh = sheet_('Admins');
+  var values = sh.getDataRange().getDisplayValues();
+  for (var i = values.length - 1; i >= 1; i--) {
+    if (String(values[i][0]).trim().toLowerCase() === email) sh.deleteRow(i + 1);
+  }
+  return {};
 }
