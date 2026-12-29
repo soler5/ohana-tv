@@ -18,7 +18,7 @@ env:
   # ID de la secuencia de comandos del proyecto "Ohana PRUEBA" (no es secreto).
   SCRIPT_ID: '1CdkeXJS5Dfr_xQEVj09vAHxXUmAm08FJ-AaJr-9tFawyHaCMNKF5kEz-'
   # Tramo entre /s/ y /exec de la URL de la implementación de prueba. Vacío = solo sube el código.
-  DEPLOYMENT_ID: ''
+  DEPLOYMENT_ID: 'AKfycbzk3RHSU1tZjQ9njXpcwmGwOyldkzaZsYdgy8HdHqdSVFC4_bg2-q-Vc-DdUbO20wAv'
 
 jobs:
   deploy:
