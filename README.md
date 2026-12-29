@@ -1,18 +1,19 @@
 # Ohana TV
 
 Muestra en las TVs del gimnasio la imagen de la clase que está en curso o, si no hay ninguna, la de la próxima clase.
-Las imágenes y el horario se gestionan desde el móvil.
+Las imágenes y el horario se gestionan desde el panel de administración, que también lleva las tarifas de atletas y la contabilidad.
 
 - **TVs** (LG y TD Systems): abren `https://tv.ohanabearbox.es` en el navegador. Ambas muestran lo mismo porque leen el mismo horario.
-- **Admin** (móvil): `https://admin.ohanabearbox.es` (redirige a `https://tv.ohanabearbox.es/admin.html`). Solo pueden entrar tu cuenta de Gmail y las que autorices desde el propio panel.
+- **Admin** (móvil u ordenador): `https://admin.ohanabearbox.es`. Su código está en el repositorio **`ohana-admin`** (GitHub Pages con dominio propio). Solo pueden entrar tu cuenta de Gmail y las que autorices desde el propio panel.
 - **Backend**: Google Apps Script. El horario se guarda en una hoja de cálculo y las imágenes en Drive. La hora la marca Google (Madrid), no el reloj de la TV.
 
 ```
-apps-script/Code.gs          backend (se pega en script.google.com)
+apps-script/Code.gs          backend: TVs, sesión y cuentas
+apps-script/Contabilidad.gs  backend: tarifas de atletas, resumen y configuración
 apps-script/appsscript.json  manifiesto (zona horaria y permisos)
 docs/index.html              pantalla de las TVs
-docs/admin.html              panel de administración
-docs/config.js               URL del backend y Client ID (rellenar)
+docs/admin.html              aviso que lleva al panel nuevo (admin.ohanabearbox.es)
+docs/config.js               URL del backend (rellenar)
 ```
 
 ## Instalación (una sola vez)
@@ -27,7 +28,7 @@ docs/config.js               URL del backend y Client ID (rellenar)
 1. En <https://console.cloud.google.com> crea un proyecto (p. ej. "Ohana TV").
 2. *APIs y servicios → Pantalla de consentimiento de OAuth*: tipo **Externo**, rellena el nombre y tu email. Puedes dejarla en modo "Prueba" añadiendo como usuarios de prueba las cuentas que vayan a administrar, o publicarla.
 3. *Credenciales → Crear credenciales → ID de cliente de OAuth* → **Aplicación web**.
-   En **Orígenes de JavaScript autorizados** añade `https://tv.ohanabearbox.es`.
+   En **Orígenes de JavaScript autorizados** añade `https://admin.ohanabearbox.es`.
 4. Copia el ID de cliente (`….apps.googleusercontent.com`).
 5. En Apps Script, en la función `setClientId`, sustituye `PEGA_AQUI_TU_CLIENT_ID…` por ese ID y ejecútala.
 
@@ -49,7 +50,7 @@ docs/config.js               URL del backend y Client ID (rellenar)
 ### 5. Subdominios en IONOS
 1. **IONOS → Dominios y SSL → `ohanabearbox.es` → DNS**: añade un registro **CNAME** con host `tv` y destino `soler5.github.io`.
    Si IONOS ha creado registros A o AAAA para `tv`, bórralos: chocan con el CNAME.
-2. Crea el subdominio `admin` y en su destino elige **Redirección (HTTP 301)** a `https://tv.ohanabearbox.es/admin.html`.
+2. Añade otro **CNAME** con host `admin` y destino `soler5.github.io` (el panel, repositorio `ohana-admin`). En ese repositorio, *Settings → Pages*: dominio `admin.ohanabearbox.es` y **Enforce HTTPS**.
 3. Comprueba que `https://tv.ohanabearbox.es` carga. Mientras el DNS no esté listo, la web no se ve
    (la antigua dirección `soler5.github.io/ohana-tv` redirige al subdominio).
 
@@ -88,12 +89,18 @@ Configuración (una sola vez):
 > El workflow sustituye todos los archivos del proyecto de Apps Script por los de `apps-script/`.
 
 ## Uso diario
-En el móvil abre `https://admin.ohanabearbox.es`, entra con Google y elige el día con las flechas ‹ ›, el botón **Hoy** o el selector de fecha:
+Abre `https://admin.ohanabearbox.es` y entra con Google. Hay tres pestañas: **Tarifas de atletas**, **TVs** y **🔒 Administración** (resumen, precios, cuentas y contraseña; necesita la contraseña de administración).
+
+En **TVs**, elige el día con las flechas ‹ ›, el botón **Hoy** o el selector de fecha:
 - **Imagen del día**: la de la clase que se repite ese día. Se ve todo el día salvo cuando hay una clase específica.
 - **Clases específicas**: nombre, imagen y una o varias horas de inicio (por ejemplo 10:00 y 18:00). Su imagen se ve desde 1 minuto antes de la hora de inicio hasta 1 minuto antes de acabar (una clase a las 10:00 se ve de 9:59 a 10:58; a las 10:59 ya aparece lo siguiente).
 - **Vaciar este día**: borra su imagen del día y sus clases específicas.
 - **Imagen general de reserva**: solo se usa en los días sin imagen del día.
-- **Cuentas con acceso**: solo el propietario (la cuenta que ejecutó `setup`) puede añadir o quitar cuentas.
+
+En **Tarifas de atletas** se apuntan, mes a mes, las cuotas, los drop y las ventas de merch & drinks.
+Desde el día 20 se abre ya en el mes siguiente, porque los atletas pagan a final de mes.
+
+**Cuentas con acceso** está en *Administración → Configuración*: solo el propietario (la cuenta que ejecutó `setup`) puede añadir o quitar cuentas.
 
 Qué muestran las TVs (solo la imagen, sin textos):
 1. La clase específica en curso. Si se solapan dos, la que empezó más tarde.
@@ -109,5 +116,5 @@ Los días que pasaron hace más de una semana se borran solos, junto con sus fot
 - **La TV dice "Falta configurar API_URL"**: falta rellenar `docs/config.js` o GitHub Pages aún no se ha actualizado.
 - **"La cuenta … no tiene acceso"**: añádela desde *Cuentas con acceso* con la cuenta propietaria.
 - **"Client ID no coincide"**: el `CLIENT_ID` de `config.js` y el de `setClientId` deben ser el mismo.
-- **El botón de Google no aparece o da error de origen**: revisa que `https://tv.ohanabearbox.es` esté en los orígenes autorizados del ID de cliente.
+- **El botón de Google no aparece o da error de origen**: revisa que `https://admin.ohanabearbox.es` esté en los orígenes autorizados del ID de cliente.
 - **La imagen no se ve en la TV**: los archivos de la carpeta de Drive deben estar compartidos como "Cualquier persona con el enlace" (el backend lo hace solo al subirlos).
