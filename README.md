@@ -4,7 +4,7 @@ Muestra en las TVs del gimnasio la imagen de la clase que está en curso o, si n
 Las imágenes y el horario se gestionan desde el panel de administración, que también lleva las tarifas de atletas y la contabilidad.
 
 - **TVs** (LG y TD Systems): abren `https://tv.ohanabearbox.es` en el navegador. Ambas muestran lo mismo porque leen el mismo horario.
-- **Admin** (móvil u ordenador): `https://admin.ohanabearbox.es`. Su código está en el repositorio **`ohana-admin`** (GitHub Pages con dominio propio). Solo pueden entrar tu cuenta de Gmail y las que autorices desde el propio panel.
+- **Admin** (móvil u ordenador): `https://admin.ohanabearbox.es`. Su código está en el repositorio **`ohana-admin`** (GitHub Pages con dominio propio). Se entra con Google (cuentas autorizadas) o eligiendo **Coach** o **Boss** y su contraseña (ver «Acceso al panel»).
 - **Backend**: Google Apps Script. El horario se guarda en una hoja de cálculo y las imágenes en Drive. La hora la marca Google (Madrid), no el reloj de la TV.
 
 ```
@@ -39,6 +39,23 @@ docs/config.js               URL del backend (rellenar)
 2. Copia la URL que termina en `/exec`.
 
 > Los cambios posteriores de `Code.gs` se despliegan solos desde GitHub (ver "Despliegue automático").
+
+### 3b. Contraseñas de coach y boss
+En Apps Script, ⚙️ *Configuración del proyecto → Propiedades de la secuencia de comandos*, añade:
+
+| Propiedad    | Valor                         |
+|--------------|-------------------------------|
+| `PASS_COACH` | contraseña del rol Coach      |
+| `PASS_BOSS`  | contraseña del rol Boss       |
+
+- Ponlas en texto normal (mínimo 6 caracteres). La primera vez que alguien entra con ellas, el servidor las
+  sustituye por una versión cifrada (verás un valor que empieza por `h1$`). Es lo normal.
+- Después se cambian desde el panel: *Administración → Configuración → Contraseñas de acceso*.
+  Si se olvida una, vuelve a escribirla aquí en texto normal.
+- Asegúrate de ponerlas en el proyecto de **producción** (su URL `/exec` es la de `config.js`), no en el de prueba.
+- No van nunca en el código ni en GitHub: los repositorios son públicos.
+- El servidor crea solo otra propiedad, `SESSION_SECRET`, para firmar las sesiones. Si la borras, todas las sesiones
+  de coach y boss se cierran y hay que volver a entrar.
 
 ### 4. Configurar y publicar la web
 1. Edita `docs/config.js` y pon `API_URL` (la URL `/exec`) y `CLIENT_ID`. Haz commit y push.
@@ -88,8 +105,23 @@ Configuración (una sola vez):
 > Si algún día deja de funcionar ("invalid_grant"), repite el paso 3 y actualiza el secreto.
 > El workflow sustituye todos los archivos del proyecto de Apps Script por los de `apps-script/`.
 
+## Acceso al panel
+En `https://admin.ohanabearbox.es` hay dos formas de entrar:
+
+| Cómo entra                                   | Rol   | Ve Administración |
+|----------------------------------------------|-------|-------------------|
+| Google, con la cuenta propietaria            | Boss  | Sí                |
+| Google, con otra cuenta autorizada           | Coach | No                |
+| «Entrar como Coach» + `PASS_COACH`           | Coach | No                |
+| «Entrar como Boss» + `PASS_BOSS`             | Boss  | Sí                |
+
+- La cuenta propietaria es la que ejecutó `setup` (propiedad `OWNER_EMAIL`).
+- Entrando por rol, la sesión dura 30 días en ese dispositivo. Al cambiar una contraseña, quien estuviera dentro con ella tiene que volver a entrar.
+- Tras 10 contraseñas incorrectas seguidas, ese rol queda bloqueado 10 minutos.
+- El coach apunta atletas y gestiona las TVs, pero no ve precios, totales ni configuración. El servidor lo comprueba en cada petición.
+
 ## Uso diario
-Abre `https://admin.ohanabearbox.es` y entra con Google. Hay tres pestañas: **Tarifas de atletas**, **TVs** y **🔒 Administración** (resumen, precios, cuentas y contraseña; necesita la contraseña de administración).
+Hay tres pestañas: **Tarifas de atletas**, **TVs** y **🔒 Administración** (resumen, precios, cuentas de Google y contraseñas; solo boss).
 
 En **TVs**, elige el día con las flechas ‹ ›, el botón **Hoy** o el selector de fecha:
 - **Imagen del día**: la de la clase que se repite ese día. Se ve todo el día salvo cuando hay una clase específica.
@@ -100,7 +132,7 @@ En **TVs**, elige el día con las flechas ‹ ›, el botón **Hoy** o el select
 En **Tarifas de atletas** se apuntan, mes a mes, las cuotas, los drop y las ventas de merch & drinks.
 Desde el día 20 se abre ya en el mes siguiente, porque los atletas pagan a final de mes.
 
-**Cuentas con acceso** está en *Administración → Configuración*: solo el propietario (la cuenta que ejecutó `setup`) puede añadir o quitar cuentas.
+Las **cuentas de Google con acceso** y las **contraseñas de coach y boss** se gestionan en *Administración → Configuración* (solo boss).
 
 Qué muestran las TVs (solo la imagen, sin textos):
 1. La clase específica en curso. Si se solapan dos, la que empezó más tarde.
@@ -114,7 +146,10 @@ Los días que pasaron hace más de una semana se borran solos, junto con sus fot
 ## Problemas frecuentes
 - **`tv.ohanabearbox.es` no carga**: revisa el CNAME en IONOS (puede tardar hasta unas horas en propagarse) y que en GitHub Pages el dominio aparezca sin errores.
 - **La TV dice "Falta configurar API_URL"**: falta rellenar `docs/config.js` o GitHub Pages aún no se ha actualizado.
-- **"La cuenta … no tiene acceso"**: añádela desde *Cuentas con acceso* con la cuenta propietaria.
+- **"La cuenta … no tiene acceso"**: añádela en *Administración → Configuración → Cuentas de Google con acceso* (entrando como boss).
+- **"La contraseña de coach/boss no está configurada"**: falta la propiedad `PASS_COACH` o `PASS_BOSS` en el proyecto de Apps Script de producción (ver «Contraseñas de coach y boss»).
+- **"Demasiados intentos. Espera 10 minutos."**: se han escrito 10 contraseñas incorrectas seguidas para ese rol.
+- **"La contraseña ha cambiado, vuelve a entrar"**: el boss cambió esa contraseña; entra con la nueva.
 - **"Client ID no coincide"**: el `CLIENT_ID` de `config.js` y el de `setClientId` deben ser el mismo.
 - **El botón de Google no aparece o da error de origen**: revisa que `https://admin.ohanabearbox.es` esté en los orígenes autorizados del ID de cliente.
 - **La imagen no se ve en la TV**: los archivos de la carpeta de Drive deben estar compartidos como "Cualquier persona con el enlace" (el backend lo hace solo al subirlos).
