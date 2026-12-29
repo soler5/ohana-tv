@@ -234,6 +234,15 @@ function authError_(msg) {
 
 function verifyIdToken_(token) {
   if (!token) throw authError_('Inicia sesión');
+  // Google tarda en contestar a tokeninfo: se recuerda el resultado unos minutos
+  // (el token de Google dura 1 h). La lista de cuentas autorizadas se comprueba siempre.
+  var cache = CacheService.getScriptCache();
+  var key = 'tok_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
+  var cached = cache.get(key);
+  if (cached) {
+    if (getAdmins_().indexOf(cached) === -1) throw authError_('La cuenta ' + cached + ' no tiene acceso');
+    return cached;
+  }
   var resp = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token),
     { muteHttpExceptions: true });
   if (resp.getResponseCode() !== 200) throw authError_('Sesión caducada, vuelve a entrar');
@@ -243,6 +252,8 @@ function verifyIdToken_(token) {
   if (String(info.email_verified) !== 'true') throw authError_('Email no verificado');
   var email = String(info.email).toLowerCase();
   if (getAdmins_().indexOf(email) === -1) throw authError_('La cuenta ' + email + ' no tiene acceso');
+  var left = Number(info.exp) - Math.floor(Date.now() / 1000);
+  if (left > 60) cache.put(key, email, Math.min(600, left - 30));
   return email;
 }
 

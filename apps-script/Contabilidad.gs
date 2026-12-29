@@ -219,7 +219,7 @@ function accAdd_(email, m) {
   var row = [id, tipo, mes, accNombre_(m.nombre), c.id, String(m.talla || '').trim().slice(0, 10),
     m.activo === false ? '' : 'si', now_(), email];
   accAppend_('Movimientos', row);
-  return { id: id };
+  return { mov: { id: id, tipo: tipo, mes: mes, nombre: row[3], conceptoId: c.id, talla: row[5], activo: row[6] === 'si', creado: row[7] } };
 }
 
 function accUpdate_(id, cambios) {
