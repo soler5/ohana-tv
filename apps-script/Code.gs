@@ -23,7 +23,11 @@ var LEAD_MINUTES = 1;    // la imagen de una clase aparece 1 minuto antes de emp
 var SHEETS = {
   Especificas: ['id', 'nombre', 'fecha', 'horas', 'imagenId', 'actualizado'],
   Dias: ['fecha', 'imagenId', 'actualizado'],
-  Admins: ['email']
+  Admins: ['email'],
+  // Contabilidad (ver Contabilidad.gs)
+  Conceptos: ['id', 'tipo', 'nombre', 'orden', 'archivado'],
+  Precios: ['conceptoId', 'desde', 'precio'],
+  Movimientos: ['id', 'tipo', 'mes', 'nombre', 'conceptoId', 'talla', 'activo', 'creado', 'creadoPor']
 };
 var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -80,7 +84,7 @@ function doPost(e) {
     res = handleAdmin_(email, body);
     res.ok = true;
   } catch (err) {
-    res = { ok: false, error: err.message || String(err), auth: !!err.auth };
+    res = { ok: false, error: err.message || String(err), auth: !!err.auth, accLocked: !!err.accLocked };
   }
   return output_(res);
 }
@@ -288,6 +292,7 @@ function handleAdmin_(email, body) {
         if (!isOwner) throw new Error('Solo el propietario puede gestionar accesos');
         return removeAdmin_(body.email);
       default:
+        if (/^acc/.test(body.action || '')) return handleAcc_(email, isOwner, body); // Contabilidad.gs
         throw new Error('Acción desconocida');
     }
   } finally {

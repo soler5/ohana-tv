@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Ohana · Admin</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="apple-touch-icon" href="logo.png">
+<link rel="stylesheet" href="app.css">
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+<header>
+  <h1><img src="logo.png" alt="">Ohana</h1>
+  <small id="who"></small>
+  <button id="logout" class="hidden small">Salir</button>
+</header>
+
+<main>
+  <section id="login" class="card">
+    <img src="logo.png" alt="Ohana Bear Box" class="logo">
+    <h2>Acceso</h2>
+    <p class="muted">Entra con una cuenta de Google autorizada.</p>
+    <div id="gbtn"></div>
+  </section>
+
+    <div id="app" class="hidden">
+    <nav class="tabs" aria-label="Secciones">
+      <button type="button" data-tab="tvs">📺 TVs</button>
+      <button type="button" data-tab="contab">💶 Contabilidad</button>
+    </nav>
+
+    <div id="tabTvs" class="hidden">
+      <section class="card" id="dayCard">
+        <div class="daynav">
+          <button type="button" id="prevDay" aria-label="Día anterior">‹</button>
+          <label class="datepick">
+            <span id="dayTitle"></span>
+            <input type="date" id="jumpDate" aria-label="Elegir fecha">
+          </label>
+          <button type="button" id="nextDay" aria-label="Día siguiente">›</button>
+          <button type="button" id="todayBtn" class="hidden">Hoy</button>
+        </div>
+
+        <h3>Imagen del día</h3>
+        <p class="muted" style="margin:0">La de la clase que se repite ese día. Se ve siempre que no haya una clase específica.</p>
+        <img id="dayPreview" class="preview" alt="">
+        <p id="dayNone" class="muted"></p>
+        <input type="file" id="dayImg" accept="image/*" style="margin-top:6px">
+        <div class="actions">
+          <button type="button" class="primary" id="daySave" disabled>Guardar imagen del día</button>
+          <button type="button" class="danger hidden" id="dayClear">Quitar</button>
+        </div>
+
+        <h3>Clases específicas</h3>
+        <div id="espList" class="muted"></div>
+        <div class="actions">
+          <button type="button" class="primary" id="addEsp">+ Añadir clase específica</button>
+        </div>
+
+        <form id="espForm" class="sub hidden">
+          <b id="espTitle">Nueva clase específica</b>
+          <input type="hidden" id="eid">
+          <label for="enombre">Nombre</label>
+          <input type="text" id="enombre" required maxlength="60" placeholder="Yoga">
+          <label for="ehora">Horas de inicio <span class="muted">(cada una dura 1 hora)</span></label>
+          <div class="row">
+            <input type="time" id="ehora" class="grow" max="23:00" step="300">
+            <button type="button" id="addHora">Añadir hora</button>
+          </div>
+          <div class="hours" id="ehoras"></div>
+          <label for="eimg">Imagen <span id="eimgHint"></span></label>
+          <input type="file" id="eimg" accept="image/*">
+          <img id="epreview" class="preview" alt="">
+          <div class="actions">
+            <button type="submit" class="primary" id="espSave">Guardar</button>
+            <button type="button" id="espCancel">Cancelar</button>
+          </div>
+        </form>
+
+        <div class="actions" style="margin-top:20px"><button type="button" class="danger" id="clearDayBtn">Vaciar este día</button></div>
+      </section>
+
+      <section class="card">
+        <h2>Imagen general de reserva</h2>
+        <p class="muted" style="margin:0">Solo se usa en los días que no tienen imagen del día.</p>
+        <img id="defPreview" class="preview" alt="">
+        <p id="defNone" class="muted">Sin imagen general.</p>
+        <input type="file" id="defImg" accept="image/*" style="margin-top:6px">
+        <div class="actions">
+          <button type="button" class="primary" id="defSave" disabled>Guardar imagen general</button>
+          <button type="button" class="danger hidden" id="defClear">Quitar</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Cuentas con acceso</h2>
+        <div id="admins" class="muted">Cargando…</div>
+        <form id="addAdminForm" class="hidden">
+          <label for="newAdmin">Añadir cuenta de Google</label>
+          <div class="row">
+            <input type="email" id="newAdmin" class="grow" required placeholder="alguien@gmail.com">
+            <button type="submit" class="primary">Añadir</button>
+          </div>
+        </form>
+      </section>
+  
+    </div>
+
+    <div id="tabContab" class="hidden">
+      <!-- Vista del mes: la usan también los coaches -->
+      <section class="card" id="accMonthCard">
+        <div class="yearnav">
+          <button type="button" id="accPrevYear" aria-label="Año anterior">‹</button>
+          <b id="accYear"></b>
+          <button type="button" id="accNextYear" aria-label="Año siguiente">›</button>
+        </div>
+        <div class="months" id="accMonths"></div>
+        <div class="seg" id="accTipos">
+          <button type="button" data-tipo="cuota">Cuotas <span></span></button>
+          <button type="button" data-tipo="drop">Drop <span></span></button>
+          <button type="button" data-tipo="merch">Merch <span></span></button>
+        </div>
+
+        <form id="accAddForm" class="addform">
+          <input type="text" id="accNombre" placeholder="Nombre del atleta" maxlength="80" autocomplete="off" required>
+          <div class="row">
+            <select id="accConcepto" class="grow" required></select>
+            <select id="accTalla" class="hidden" aria-label="Talla">
+              <option value="">Talla</option><option>XS</option><option>S</option><option>M</option><option>L</option><option>XL</option><option>XXL</option>
+            </select>
+          </div>
+          <div class="row">
+            <label class="check" id="accActivoWrap"><input type="checkbox" id="accActivo" checked> Activo en Wodbuster</label>
+            <button type="submit" class="primary" id="accAddBtn">Añadir</button>
+          </div>
+        </form>
+
+        <div class="listhead">
+          <input type="search" id="accSearch" placeholder="Buscar por nombre…" aria-label="Buscar">
+          <span class="muted" id="accCount"></span>
+        </div>
+        <div id="accList" class="acclist"></div>
+      </section>
+
+      <section class="card lockcard" id="accLockCard">
+        <h2>🔒 Resumen y configuración</h2>
+        <p class="muted" id="accLockMsg">Totales, gráficas, tarifas y precios. Necesita la contraseña de contabilidad.</p>
+        <form id="accUnlockForm" class="row">
+          <input type="password" id="accPass" class="grow" placeholder="Contraseña" autocomplete="current-password">
+          <button type="submit" class="primary">Abrir</button>
+        </form>
+        <form id="accCreatePassForm" class="hidden">
+          <label for="accNewPass1">Crea la contraseña de contabilidad (mínimo 6 caracteres)</label>
+          <input type="password" id="accNewPass1" autocomplete="new-password">
+          <label for="accNewPass2">Repítela</label>
+          <input type="password" id="accNewPass2" autocomplete="new-password">
+          <div class="actions"><button type="submit" class="primary">Crear contraseña</button></div>
+        </form>
+      </section>
+
+      <!-- Zona protegida -->
+      <div id="accPrivate" class="hidden">
+        <section class="card">
+          <div class="privhead">
+            <div class="seg small" id="accPrivTabs">
+              <button type="button" data-v="resumen" class="on">Resumen</button>
+              <button type="button" data-v="config">Configuración</button>
+            </div>
+            <button type="button" class="small" id="accLockBtn">🔒 Cerrar</button>
+          </div>
+
+          <div id="accResumen"></div>
+
+          <div id="accConfig" class="hidden">
+            <div id="accConfigLists"></div>
+            <h3>Contraseña</h3>
+            <form id="accChangePassForm">
+              <input type="password" id="accChPass1" placeholder="Nueva contraseña" autocomplete="new-password">
+              <input type="password" id="accChPass2" placeholder="Repite la nueva contraseña" autocomplete="new-password" style="margin-top:6px">
+              <div class="actions"><button type="submit">Cambiar contraseña</button></div>
+            </form>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script src="common.js"></script>
+<script src="tvs.js"></script>
+<script src="contabilidad.js"></script>
+<script>startApp();</script>
+</body>
+</html>
