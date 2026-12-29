@@ -5,15 +5,15 @@
  * - Pestaña "Dias": imagen del día (la clase que se repite ese día) por fecha.
  * - Pestaña "Especificas": clases específicas de un día, con una o varias horas
  *   de inicio. Cada clase dura 1 hora.
- * - Pestaña "Admins": cuentas autorizadas (el propietario siempre lo es).
  * - Imagen general de reserva: propiedad DEFAULT_IMAGE_ID.
  * Las imágenes se guardan en una carpeta de Drive compartida "cualquiera con el enlace".
  *
  * Qué ve la TV: clase específica en curso → imagen del día → imagen general.
  * La hora la decide el servidor (Europe/Madrid), no el reloj de la TV.
  *
- * Instalación: pega este archivo en script.google.com, ejecuta `setup` una vez
- * y luego `setClientId` con tu ID de cliente OAuth. Ver README.md.
+ * Acceso al panel: sin cuenta de Google. Se elige rol (coach o boss) y se escribe su contraseña.
+ * Las contraseñas están en las propiedades del script PASS_COACH y PASS_BOSS (se pueden poner
+ * a mano en texto plano: al primer acceso se guardan cifradas). Ver README.md.
  */
 
 var TZ = 'Europe/Madrid';
@@ -23,7 +23,6 @@ var LEAD_MINUTES = 1;    // la imagen de una clase aparece 1 minuto antes de emp
 var SHEETS = {
   Especificas: ['id', 'nombre', 'fecha', 'horas', 'imagenId', 'actualizado'],
   Dias: ['fecha', 'imagenId', 'actualizado'],
-  Admins: ['email'],
   // Contabilidad (ver Contabilidad.gs)
   Conceptos: ['id', 'tipo', 'nombre', 'orden', 'archivado'],
   Precios: ['conceptoId', 'desde', 'precio'],
@@ -52,13 +51,6 @@ function setup() {
   Logger.log('Hoja: https://docs.google.com/spreadsheets/d/' + props.getProperty('SPREADSHEET_ID'));
 }
 
-/** Cambia el valor y ejecuta esta función una vez tras crear el ID de cliente OAuth. */
-function setClientId() {
-  var CLIENT_ID = 'PEGA_AQUI_TU_CLIENT_ID.apps.googleusercontent.com';
-  PropertiesService.getScriptProperties().setProperty('CLIENT_ID', CLIENT_ID);
-  Logger.log('CLIENT_ID guardado');
-}
-
 /* ------------------------------------------------------------------ */
 /* Endpoints                                                           */
 /* ------------------------------------------------------------------ */
@@ -80,11 +72,14 @@ function doPost(e) {
   var res;
   try {
     var body = JSON.parse(e.postData.contents);
-    var email = verifyIdToken_(body.idToken);
-    res = handleAdmin_(email, body);
+    if (body.action === 'login') {
+      res = login_(body.rol, body.password);
+    } else {
+      res = handleAdmin_(verifySession_(body.session), body);
+    }
     res.ok = true;
   } catch (err) {
-    res = { ok: false, error: err.message || String(err), auth: !!err.auth, accLocked: !!err.accLocked };
+    res = { ok: false, error: err.message || String(err), auth: !!err.auth };
   }
   return output_(res);
 }
@@ -232,56 +227,108 @@ function authError_(msg) {
   return e;
 }
 
-function verifyIdToken_(token) {
-  if (!token) throw authError_('Inicia sesión');
-  // Google tarda en contestar a tokeninfo: se recuerda el resultado unos minutos
-  // (el token de Google dura 1 h). La lista de cuentas autorizadas se comprueba siempre.
-  var cache = CacheService.getScriptCache();
-  var key = 'tok_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
-  var cached = cache.get(key);
-  if (cached) {
-    if (getAdmins_().indexOf(cached) === -1) throw authError_('La cuenta ' + cached + ' no tiene acceso');
-    return cached;
+var ROLES = ['coach', 'boss'];
+var SESSION_DAYS = 30;
+var LOGIN_MAX_FAILS = 10;           // intentos fallidos por rol…
+var LOGIN_LOCK_SECONDS = 10 * 60;   // …antes de bloquear ese rol 10 minutos
+
+function checkRol_(rol) {
+  if (ROLES.indexOf(rol) === -1) throw authError_('Elige coach o boss');
+  return rol;
+}
+
+function passProp_(rol) { return 'PASS_' + rol.toUpperCase(); }
+
+function hashPass_(password, salt) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + password, Utilities.Charset.UTF_8);
+  for (var i = 0; i < 500; i++) { // estiramiento simple para frenar ataques por fuerza bruta
+    bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes);
   }
-  var resp = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token),
-    { muteHttpExceptions: true });
-  if (resp.getResponseCode() !== 200) throw authError_('Sesión caducada, vuelve a entrar');
-  var info = JSON.parse(resp.getContentText());
-  var clientId = PropertiesService.getScriptProperties().getProperty('CLIENT_ID');
-  if (!clientId || info.aud !== clientId) throw authError_('Client ID no coincide');
-  if (String(info.email_verified) !== 'true') throw authError_('Email no verificado');
-  var email = String(info.email).toLowerCase();
-  if (getAdmins_().indexOf(email) === -1) throw authError_('La cuenta ' + email + ' no tiene acceso');
-  var left = Number(info.exp) - Math.floor(Date.now() / 1000);
-  if (left > 60) cache.put(key, email, Math.min(600, left - 30));
-  return email;
+  return Utilities.base64Encode(bytes);
 }
 
-function owner_() {
-  return PropertiesService.getScriptProperties().getProperty('OWNER_EMAIL');
+/** Contraseña guardada como "h1$sal$hash". La sal cambia con cada contraseña. */
+function passSalt_(rol) {
+  var m = /^h1\$([^$]+)\$/.exec(PropertiesService.getScriptProperties().getProperty(passProp_(rol)) || '');
+  return m ? m[1] : '';
 }
 
-function getAdmins_() {
-  var list = [owner_()];
-  rows_('Admins').forEach(function (r) {
-    var e = String(r[0]).trim().toLowerCase();
-    if (e && list.indexOf(e) === -1) list.push(e);
-  });
-  return list;
+function setRolePassword_(rol, nueva) {
+  nueva = String(nueva || '');
+  if (nueva.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres');
+  var salt = Utilities.getUuid();
+  PropertiesService.getScriptProperties().setProperty(passProp_(rol), 'h1$' + salt + '$' + hashPass_(nueva, salt));
+}
+
+function checkRolePassword_(rol, password) {
+  var stored = PropertiesService.getScriptProperties().getProperty(passProp_(rol));
+  if (!stored) throw authError_('La contraseña de ' + rol + ' no está configurada (propiedad ' + passProp_(rol) + ')');
+  var m = /^h1\$([^$]+)\$(.+)$/.exec(stored);
+  if (m) return hashPass_(password, m[1]) === m[2];
+  // Puesta a mano en texto plano: si coincide, se guarda cifrada.
+  if (password === stored) { setRolePassword_(rol, password); return true; }
+  return false;
+}
+
+function sessionSecret_() {
+  var props = PropertiesService.getScriptProperties();
+  var secret = props.getProperty('SESSION_SECRET');
+  if (!secret) {
+    secret = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('SESSION_SECRET', secret);
+  }
+  return secret;
+}
+
+function sign_(payload) {
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(payload, sessionSecret_()));
+}
+
+/** Sesión firmada: rol.caducidad.sal-de-la-contraseña.firma (al cambiar la contraseña caducan las del rol). */
+function newSession_(rol) {
+  var payload = rol + '.' + (Date.now() + SESSION_DAYS * 86400000) + '.' + passSalt_(rol).slice(0, 8);
+  return { session: payload + '.' + sign_(payload), rol: rol };
+}
+
+function verifySession_(token) {
+  var p = String(token || '').split('.');
+  if (p.length !== 4) throw authError_('Inicia sesión');
+  var payload = p[0] + '.' + p[1] + '.' + p[2];
+  if (ROLES.indexOf(p[0]) === -1 || sign_(payload) !== p[3]) throw authError_('Sesión no válida, vuelve a entrar');
+  if (Number(p[1]) < Date.now()) throw authError_('Sesión caducada, vuelve a entrar');
+  if (p[2] !== passSalt_(p[0]).slice(0, 8)) throw authError_('La contraseña ha cambiado, vuelve a entrar');
+  return p[0];
+}
+
+function login_(rol, password) {
+  checkRol_(rol);
+  var cache = CacheService.getScriptCache();
+  var key = 'loginFail_' + rol;
+  var fails = parseInt(cache.get(key) || '0', 10);
+  if (fails >= LOGIN_MAX_FAILS) throw authError_('Demasiados intentos. Espera 10 minutos.');
+  if (!checkRolePassword_(rol, String(password || ''))) {
+    cache.put(key, String(fails + 1), LOGIN_LOCK_SECONDS);
+    throw authError_('Contraseña incorrecta');
+  }
+  cache.remove(key);
+  return newSession_(rol);
+}
+
+function requireBoss_(rol) {
+  if (rol !== 'boss') throw new Error('Solo el boss puede hacer esto');
 }
 
 /* ------------------------------------------------------------------ */
 /* Acciones de administración                                          */
 /* ------------------------------------------------------------------ */
 
-function handleAdmin_(email, body) {
-  var isOwner = email === owner_();
+function handleAdmin_(rol, body) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     switch (body.action) {
       case 'whoami':
-        return { email: email, isOwner: isOwner };
+        return { rol: rol };
       case 'list':
         return listAll_();
       case 'saveEspecifica':
@@ -294,16 +341,13 @@ function handleAdmin_(email, body) {
         return clearDia_(body.fecha);
       case 'setDefault':
         return setDefaultImage_(body.imagen || null);
-      case 'listAdmins':
-        return { owner: owner_(), admins: getAdmins_().slice(1), isOwner: isOwner };
-      case 'addAdmin':
-        if (!isOwner) throw new Error('Solo el propietario puede gestionar accesos');
-        return addAdmin_(body.email);
-      case 'removeAdmin':
-        if (!isOwner) throw new Error('Solo el propietario puede gestionar accesos');
-        return removeAdmin_(body.email);
+      case 'setRolePassword':
+        // Solo el boss cambia contraseñas. Si cambia la suya, recibe una sesión nueva.
+        requireBoss_(rol);
+        setRolePassword_(checkRol_(body.rol), body.nueva);
+        return body.rol === 'boss' ? newSession_('boss') : {};
       default:
-        if (/^acc/.test(body.action || '')) return handleAcc_(email, isOwner, body); // Contabilidad.gs
+        if (/^acc/.test(body.action || '')) return handleAcc_(rol, body); // Contabilidad.gs
         throw new Error('Acción desconocida');
     }
   } finally {
@@ -424,21 +468,4 @@ function cleanupPast_() {
     }
   });
   imgs.forEach(releaseImage_);
-}
-
-function addAdmin_(email) {
-  email = String(email || '').trim().toLowerCase();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Email no válido');
-  if (getAdmins_().indexOf(email) === -1) sheet_('Admins').appendRow([email]);
-  return {};
-}
-
-function removeAdmin_(email) {
-  email = String(email || '').trim().toLowerCase();
-  var sh = sheet_('Admins');
-  var values = sh.getDataRange().getDisplayValues();
-  for (var i = values.length - 1; i >= 1; i--) {
-    if (String(values[i][0]).trim().toLowerCase() === email) sh.deleteRow(i + 1);
-  }
-  return {};
 }

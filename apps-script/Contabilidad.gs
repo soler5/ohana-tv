@@ -6,16 +6,12 @@
  * - Precios:     historial de precios de cada concepto; cada precio vale desde un mes (aaaa-mm).
  * - Movimientos: lo que se apunta cada mes (atleta + tarifa/producto + activo).
  *
- * Cualquier cuenta autorizada puede apuntar movimientos y ve los nombres de tarifas/productos.
- * Precios, totales y configuración solo con la contraseña de contabilidad, que comprueba el
- * servidor (se guarda con hash y sal) y abre una sesión de 30 minutos.
+ * Coach y boss pueden apuntar movimientos y ven los nombres de tarifas/productos.
+ * Precios, totales y configuración solo los ve el boss.
  */
 
 var ACC_TIPOS = ['cuota', 'drop', 'merch'];
 var ACC_MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-var ACC_SESSION_SECONDS = 30 * 60;
-var ACC_MAX_FAILS = 5;            // intentos fallidos de contraseña…
-var ACC_LOCKOUT_SECONDS = 15 * 60; // …antes de bloquear 15 minutos
 
 /** Catálogo inicial, copiado de las hojas Ohana 2027, Drop 2027 y MerchanDrinks. */
 var ACC_SEED = {
@@ -31,26 +27,21 @@ var ACC_SEED = {
 /* Entrada                                                             */
 /* ------------------------------------------------------------------ */
 
-function handleAcc_(email, isOwner, b) {
+function handleAcc_(rol, b) {
   accEnsureSeed_();
   switch (b.action) {
-    // Sin contraseña (coaches incluidos)
-    case 'accCatalog':   return { conceptos: accReadConceptos_(), tienePassword: accHasPassword_() };
+    // Coach y boss
+    case 'accCatalog':   return { conceptos: accReadConceptos_() };
     case 'accMonth':     return { mes: accMes_(b.mes), movimientos: accReadMovs_(accMes_(b.mes)) };
-    case 'accAdd':       return accAdd_(email, b.mov || {});
+    case 'accAdd':       return accAdd_(rol, b.mov || {});
     case 'accUpdate':    return accUpdate_(b.id, b.cambios || {});
     case 'accDelete':    return accDelete_(b.id);
-    // Contraseña
-    case 'accUnlock':    return accUnlock_(email, b.password);
-    case 'accSetPassword':
-      return accSetPassword_(email, isOwner, b.actual, b.nueva, b.token);
-    case 'accLock':      CacheService.getScriptCache().remove('accTok_' + b.token); return {};
-    // Con contraseña
-    case 'accSummary':   accCheckToken_(b.token); return accSummary_(String(b.anio));
-    case 'accConfig':    accCheckToken_(b.token); return { conceptos: accReadConceptos_(true) };
-    case 'accSaveConcepto': accCheckToken_(b.token); return accSaveConcepto_(b.concepto || {});
-    case 'accSetPrecio': accCheckToken_(b.token); return accSetPrecio_(b.id, b.precio, b.desde);
-    case 'accDeletePrecio': accCheckToken_(b.token); return accDeletePrecio_(b.id, b.desde);
+    // Solo boss
+    case 'accSummary':   requireBoss_(rol); return accSummary_(String(b.anio));
+    case 'accConfig':    requireBoss_(rol); return { conceptos: accReadConceptos_(true) };
+    case 'accSaveConcepto': requireBoss_(rol); return accSaveConcepto_(b.concepto || {});
+    case 'accSetPrecio': requireBoss_(rol); return accSetPrecio_(b.id, b.precio, b.desde);
+    case 'accDeletePrecio': requireBoss_(rol); return accDeletePrecio_(b.id, b.desde);
     default: throw new Error('Acción desconocida');
   }
 }
@@ -209,7 +200,7 @@ function accConceptoTipo_(id) {
   return c;
 }
 
-function accAdd_(email, m) {
+function accAdd_(rol, m) {
   var tipo = accTipo_(m.tipo);
   var mes = accMes_(m.mes);
   var c = accConceptoTipo_(m.conceptoId);
@@ -217,7 +208,7 @@ function accAdd_(email, m) {
   if (c.archivado) throw new Error('"' + c.nombre + '" ya no está disponible');
   var id = Utilities.getUuid();
   var row = [id, tipo, mes, accNombre_(m.nombre), c.id, String(m.talla || '').trim().slice(0, 10),
-    m.activo === false ? '' : 'si', now_(), email];
+    m.activo === false ? '' : 'si', now_(), rol];
   accAppend_('Movimientos', row);
   return { mov: { id: id, tipo: tipo, mes: mes, nombre: row[3], conceptoId: c.id, talla: row[5], activo: row[6] === 'si', creado: row[7] } };
 }
@@ -292,74 +283,4 @@ function accComputeSummary_(anio, movs, conceptos, precios) {
 function accSummary_(anio) {
   if (!/^\d{4}$/.test(anio)) throw new Error('Año no válido');
   return accComputeSummary_(anio, accReadMovs_(null, anio), accReadConceptos_(), accPriceTable_());
-}
-
-/* ------------------------------------------------------------------ */
-/* Contraseña y sesión                                                 */
-/* ------------------------------------------------------------------ */
-
-function accHasPassword_() {
-  return !!PropertiesService.getScriptProperties().getProperty('ACC_PASS_HASH');
-}
-
-function accHash_(password, salt) {
-  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + password, Utilities.Charset.UTF_8);
-  for (var i = 0; i < 500; i++) { // estiramiento simple para frenar ataques por fuerza bruta
-    bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes);
-  }
-  return Utilities.base64Encode(bytes);
-}
-
-function accCheckPassword_(password) {
-  var props = PropertiesService.getScriptProperties();
-  var salt = props.getProperty('ACC_PASS_SALT') || '';
-  return accHash_(String(password || ''), salt) === props.getProperty('ACC_PASS_HASH');
-}
-
-function accNewSession_() {
-  var token = Utilities.getUuid() + Utilities.getUuid();
-  CacheService.getScriptCache().put('accTok_' + token, '1', ACC_SESSION_SECONDS);
-  return { token: token, segundos: ACC_SESSION_SECONDS };
-}
-
-function accCheckToken_(token) {
-  if (!token || !CacheService.getScriptCache().get('accTok_' + token)) {
-    var e = new Error('Introduce la contraseña de contabilidad');
-    e.accLocked = true;
-    throw e;
-  }
-}
-
-function accUnlock_(email, password) {
-  if (!accHasPassword_()) throw new Error('Aún no hay contraseña: el propietario debe crearla');
-  var cache = CacheService.getScriptCache();
-  var key = 'accFail_' + email;
-  var fails = parseInt(cache.get(key) || '0', 10);
-  if (fails >= ACC_MAX_FAILS) throw new Error('Demasiados intentos. Espera 15 minutos.');
-  if (!accCheckPassword_(password)) {
-    cache.put(key, String(fails + 1), ACC_LOCKOUT_SECONDS);
-    throw new Error('Contraseña incorrecta');
-  }
-  cache.remove(key);
-  return accNewSession_();
-}
-
-/**
- * Crear (solo el propietario, la primera vez) o cambiar la contraseña
- * (con la contraseña actual o con una sesión de contabilidad abierta).
- */
-function accSetPassword_(email, isOwner, actual, nueva, token) {
-  nueva = String(nueva || '');
-  if (nueva.length < 6) throw new Error('La contraseña debe tener al menos 6 caracteres');
-  if (accHasPassword_()) {
-    var okToken = token && CacheService.getScriptCache().get('accTok_' + token);
-    if (!okToken && !accCheckPassword_(actual)) throw new Error('La contraseña actual no es correcta');
-  } else if (!isOwner) {
-    throw new Error('Solo el propietario puede crear la contraseña');
-  }
-  var salt = Utilities.getUuid();
-  var props = PropertiesService.getScriptProperties();
-  props.setProperty('ACC_PASS_SALT', salt);
-  props.setProperty('ACC_PASS_HASH', accHash_(nueva, salt));
-  return accNewSession_();
 }
