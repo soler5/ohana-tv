@@ -244,6 +244,11 @@ function accDelete_(id) {
  * Totales por mes del año. Función pura sobre movimientos, conceptos y precios.
  * Devuelve meses[12] con { total, porTipo:{cuota,drop,merch}, atletas, conceptos:[{id,nombre,tipo,n,precio,importe}] }.
  */
+/** Atletas que cuenta cada apunte: la tarifa «Pareja» son dos atletas; el resto, uno. */
+function accPlazas_(c) {
+  return c.tipo !== 'merch' && /pareja/i.test(c.nombre) ? 2 : 1;
+}
+
 function accComputeSummary_(anio, movs, conceptos, precios) {
   var byId = {};
   conceptos.forEach(function (c) { byId[c.id] = c; });
@@ -251,25 +256,28 @@ function accComputeSummary_(anio, movs, conceptos, precios) {
   for (var m = 1; m <= 12; m++) {
     var mes = anio + '-' + (m < 10 ? '0' : '') + m;
     var porConcepto = {};
-    var mm = { mes: mes, total: 0, porTipo: { cuota: 0, drop: 0, merch: 0 }, n: { cuota: 0, drop: 0, merch: 0 }, activos: 0, conceptos: [] };
+    var mm = { mes: mes, total: 0, porTipo: { cuota: 0, drop: 0, merch: 0 }, n: { cuota: 0, drop: 0, merch: 0 }, atletas: { cuota: 0, drop: 0 }, activos: 0, conceptos: [] };
     movs.forEach(function (x) {
       if (x.mes !== mes) return;
       var c = byId[x.conceptoId];
       if (!c) return;
       var precio = accPriceAt_(precios[c.id], mes);
       var pc = porConcepto[c.id] = porConcepto[c.id] ||
-        { id: c.id, nombre: c.nombre, tipo: c.tipo, orden: c.orden, n: 0, precio: precio, importe: 0 };
+        { id: c.id, nombre: c.nombre, tipo: c.tipo, orden: c.orden, n: 0, atletas: 0, precio: precio, importe: 0 };
+      var plazas = accPlazas_(c);
       pc.n++;
+      pc.atletas += plazas;
       pc.importe = Math.round((pc.importe + precio) * 100) / 100;
       mm.porTipo[c.tipo] = Math.round((mm.porTipo[c.tipo] + precio) * 100) / 100;
       mm.total = Math.round((mm.total + precio) * 100) / 100;
       mm.n[c.tipo]++;
-      if (x.activo && c.tipo !== 'merch') mm.activos++;
+      if (c.tipo !== 'merch') mm.atletas[c.tipo] += plazas;
+      if (x.activo && c.tipo !== 'merch') mm.activos += plazas;
     });
     // Incluye también las tarifas sin movimientos (para ver los ceros), salvo archivadas.
     conceptos.forEach(function (c) {
       if (!porConcepto[c.id] && !c.archivado) {
-        porConcepto[c.id] = { id: c.id, nombre: c.nombre, tipo: c.tipo, orden: c.orden, n: 0, precio: accPriceAt_(precios[c.id], mes), importe: 0 };
+        porConcepto[c.id] = { id: c.id, nombre: c.nombre, tipo: c.tipo, orden: c.orden, n: 0, atletas: 0, precio: accPriceAt_(precios[c.id], mes), importe: 0 };
       }
     });
     mm.conceptos = Object.keys(porConcepto).map(function (k) { return porConcepto[k]; })
